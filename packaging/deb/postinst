@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -e
+
+echo "fgwgen installed. Run 'fgwgen --help' to get started."
