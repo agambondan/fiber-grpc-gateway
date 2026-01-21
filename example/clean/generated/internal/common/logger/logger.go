@@ -56,3 +56,29 @@ func FromContext(ctx context.Context) *zap.Logger {
 	}
 	return zap.L()
 }
+
+// RequestFields holds metadata for request-scoped logs.
+type RequestFields struct {
+	RequestID string
+	UserID    string
+	Method    string
+	TraceID   string
+}
+
+// WithRequest returns a logger enriched with request-scoped fields.
+func WithRequest(ctx context.Context, fields RequestFields) *zap.Logger {
+	logger := FromContext(ctx)
+	if fields.RequestID != "" {
+		logger = logger.With(zap.String("request_id", fields.RequestID))
+	}
+	if fields.UserID != "" {
+		logger = logger.With(zap.String("user_id", fields.UserID))
+	}
+	if fields.Method != "" {
+		logger = logger.With(zap.String("method", fields.Method))
+	}
+	if fields.TraceID != "" {
+		logger = logger.With(zap.String("trace_id", fields.TraceID))
+	}
+	return logger
+}

@@ -33,14 +33,16 @@ tidy:
 	go mod tidy
 
 .PHONY: dev
-
 dev:
-	go run ./cmd/gateway
+	go run ./cmd/combined
 
 .PHONY: dev-combined
-
 dev-combined:
 	go run ./cmd/combined
+
+.PHONY: dev-gateway
+dev-gateway:
+	go run ./cmd/gateway
 
 .PHONY: smoke
 smoke:

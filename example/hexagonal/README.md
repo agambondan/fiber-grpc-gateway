@@ -24,7 +24,7 @@ fgwgen --proto ./example/hexagonal/proto/calculator.proto --out ./example/hexago
 Jalankan mode gabungan:
 
 ```bash
-go run ./cmd/combined
+make dev
 ```
 
 ## Output (ringkas)
@@ -35,7 +35,10 @@ Lihat `output-tree.txt` untuk struktur direktori hasil generate.
 
 - Jalankan `make generate` di dalam folder output untuk membuat stub gRPC dari proto.
 - Jalankan `make tidy` sebelum `go test ./...` jika baru generate.
+- `config.example.yaml` tersedia sebagai referensi konfigurasi berbasis file.
 - Sesuaikan `example.env` termasuk `SQLITE_DSN`, lalu jalankan gateway/server.
 - Usecase `Calculate` menyimpan request/response ke sqlite via `internal/repository/persistence`.
+- Stub `Validate()` tersedia di `pkg/validation.go` agar validasi input terpisah dari business logic.
+- Wiring sederhana tersedia di `internal/common/runtime/wire.go` untuk inisialisasi store + deps.
 - Untuk cek breaking change proto, set `BUF_BREAKING_REF` (mis. `.git#branch=main`) lalu jalankan `make lint-proto`.
 - Observability aktif jika `OBSERVABILITY=otel` dan `OTEL_EXPORTER_OTLP_ENDPOINT` diset.

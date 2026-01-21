@@ -7,7 +7,9 @@ import (
 )
 
 func (u *CalculatorServiceUsecase) Calculate(ctx context.Context, req *pb.CalculateRequest) (*pb.CalculateResponse, error) {
-	_ = req
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
 	// TODO: implement business logic.
 	resp := &pb.CalculateResponse{}
 	if err := u.store.SaveCall(ctx, "CalculatorService", "Calculate", req, resp); err != nil {

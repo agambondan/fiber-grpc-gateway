@@ -27,10 +27,12 @@ func UnaryServerRequestIDInterceptor() grpc.UnaryServerInterceptor {
 		if requestID == "" {
 			requestID = "grpc-" + time.Now().Format("20060102150405.000000000")
 		}
-		reqLogger := zap.L().With(
-			zap.String("request_id", requestID),
-			zap.String("grpc.method", info.FullMethod),
-		)
+		reqLogger := logger.WithRequest(ctx, logger.RequestFields{
+			RequestID: requestID,
+			UserID:    getMetadataValue(ctx, "x-user-id"),
+			Method:    info.FullMethod,
+			TraceID:   getMetadataValue(ctx, "traceparent"),
+		}).With(zap.String("grpc.method", info.FullMethod))
 		ctx = logger.WithContext(ctx, reqLogger)
 		ctx = context.WithValue(ctx, requestIDKey{}, requestID)
 		return handler(ctx, req)

@@ -100,10 +100,14 @@ func Plan(cfg Config) ([]string, error) {
 		".gitignore",
 		"Makefile",
 		"example.env",
+		"config.example.yaml",
 		"Jenkinsfile",
 		"routes.yaml",
 		"assets/logo.txt",
 		filepath.Join("internal", "common", "config", "config.go"),
+		filepath.Join("internal", "common", "logger", "logger.go"),
+		filepath.Join("internal", "common", "errors", "errors.go"),
+		filepath.Join("internal", "common", "runtime", "wire.go"),
 		filepath.Join("internal", "common", "observability", "otel.go"),
 		filepath.Join("internal", "common", "observability", "grpc.go"),
 		filepath.Join("internal", "common", "observability", "metrics.go"),
@@ -113,6 +117,7 @@ func Plan(cfg Config) ([]string, error) {
 		filepath.Join("internal", "transport", "middleware", "http.go"),
 		filepath.Join("internal", "transport", "middleware", "grpc.go"),
 		filepath.Join("internal", "transport", "middleware", "common.go"),
+		filepath.Join("pkg", "validation.go"),
 		filepath.Join("cmd", "gateway", "main.go"),
 		filepath.Join("cmd", "server", "main.go"),
 		filepath.Join("cmd", "combined", "main.go"),
@@ -155,6 +160,7 @@ func Plan(cfg Config) ([]string, error) {
 			)
 			for _, method := range svc.Methods {
 				files = append(files, filepath.Join("internal", "service", "impl", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+".go"))
+				files = append(files, filepath.Join("internal", "service", "impl", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+"_test.go"))
 			}
 			files = append(files, filepath.Join("internal", "transport", "controllers", "grpcserver", fileSlug(svc.Name)+"_handler.go"))
 			for _, method := range svc.Methods {
@@ -166,6 +172,7 @@ func Plan(cfg Config) ([]string, error) {
 			)
 			for _, method := range svc.Methods {
 				files = append(files, filepath.Join("internal", "service", "usecase", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+".go"))
+				files = append(files, filepath.Join("internal", "service", "usecase", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+"_test.go"))
 			}
 			files = append(files, filepath.Join("internal", "transport", "grpcserver", fileSlug(svc.Name)+"_handler.go"))
 			for _, method := range svc.Methods {

@@ -27,7 +27,16 @@ func writeScaffold(cfg Config, meta ProtoMeta) error {
 	if err := writeLogger(cfg); err != nil {
 		return err
 	}
+	if err := writeErrors(cfg); err != nil {
+		return err
+	}
+	if err := writeConfigExample(cfg); err != nil {
+		return err
+	}
 	if err := writeObservability(cfg); err != nil {
+		return err
+	}
+	if err := writeRuntimeWire(cfg, meta); err != nil {
 		return err
 	}
 	if err := writeDomainLayers(cfg, meta); err != nil {
@@ -52,6 +61,9 @@ func writeScaffold(cfg Config, meta ProtoMeta) error {
 		return err
 	}
 	if err := writeGatewayHandler(cfg, meta); err != nil {
+		return err
+	}
+	if err := writeValidation(cfg, meta); err != nil {
 		return err
 	}
 	if err := writeGRPCClient(cfg, meta); err != nil {
@@ -152,6 +164,34 @@ func writeConfig(cfg Config) error {
 func writeLogger(cfg Config) error {
 	path := filepath.Join(cfg.OutDir, "internal", "common", "logger", "logger.go")
 	return writeTemplate(path, loggerTemplate, nil)
+}
+
+func writeErrors(cfg Config) error {
+	path := filepath.Join(cfg.OutDir, "internal", "common", "errors", "errors.go")
+	return writeTemplate(path, errorsTemplate, nil)
+}
+
+func writeConfigExample(cfg Config) error {
+	path := filepath.Join(cfg.OutDir, "config.example.yaml")
+	return writeTemplate(path, configExampleTemplate, nil)
+}
+
+func writeRuntimeWire(cfg Config, meta ProtoMeta) error {
+	path := filepath.Join(cfg.OutDir, "internal", "common", "runtime", "wire.go")
+	data := struct {
+		ModulePath   string
+		UsecasePkg   string
+		UsecaseAlias string
+		ServerPkg    string
+		Services     []serviceTemplate
+	}{
+		ModulePath:   cfg.ModulePath,
+		UsecasePkg:   usecasePackage(cfg.Arch),
+		UsecaseAlias: usecaseAlias(cfg.Arch),
+		ServerPkg:    grpcServerPackage(cfg.Arch),
+		Services:     buildServiceTemplates(meta.Services),
+	}
+	return writeTemplate(path, runtimeWireTemplate, data)
 }
 
 func writeExampleEnv(cfg Config) error {
@@ -270,6 +310,18 @@ func writeDomainLayers(cfg Config, meta ProtoMeta) error {
 				if err := writeTemplate(methodPath, cleanServiceImplMethodTemplate, methodData); err != nil {
 					return err
 				}
+				testData := serviceMethodTestTemplate{
+					ModulePath:   cfg.ModulePath,
+					ServiceName:  svc.Name,
+					StructName:   svc.StructName,
+					MethodName:   method.Name,
+					RequestType:  method.RequestType,
+					ResponseType: method.ResponseType,
+				}
+				testPath := filepath.Join(cfg.OutDir, "internal", "service", "impl", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+"_test.go")
+				if err := writeTemplate(testPath, cleanServiceImplTestTemplate, testData); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -303,6 +355,18 @@ func writeDomainLayers(cfg Config, meta ProtoMeta) error {
 			}
 			methodPath := filepath.Join(cfg.OutDir, "internal", "service", "usecase", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+".go")
 			if err := writeTemplate(methodPath, hexServiceUsecaseMethodTemplate, methodData); err != nil {
+				return err
+			}
+			testData := serviceMethodTestTemplate{
+				ModulePath:   cfg.ModulePath,
+				ServiceName:  svc.Name,
+				StructName:   svc.StructName,
+				MethodName:   method.Name,
+				RequestType:  method.RequestType,
+				ResponseType: method.ResponseType,
+			}
+			testPath := filepath.Join(cfg.OutDir, "internal", "service", "usecase", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+"_test.go")
+			if err := writeTemplate(testPath, hexServiceUsecaseTestTemplate, testData); err != nil {
 				return err
 			}
 		}
@@ -396,6 +460,18 @@ func writeGatewayHandler(cfg Config, meta ProtoMeta) error {
 		Methods:      methods,
 	}
 	return writeTemplate(path, gatewayHandlerTemplate, data)
+}
+
+func writeValidation(cfg Config, meta ProtoMeta) error {
+	path := filepath.Join(cfg.OutDir, "pkg", "validation.go")
+	data := struct {
+		PackageName  string
+		RequestTypes []string
+	}{
+		PackageName:  goPackageName(meta.GoPackage, "pkg"),
+		RequestTypes: uniqueRequestTypes(meta.Services),
+	}
+	return writeTemplate(path, validationTemplate, data)
 }
 
 func writeGRPCClient(cfg Config, meta ProtoMeta) error {
@@ -743,6 +819,15 @@ type serviceMethodTemplate struct {
 	ResponseType string
 }
 
+type serviceMethodTestTemplate struct {
+	ModulePath   string
+	ServiceName  string
+	StructName   string
+	MethodName   string
+	RequestType  string
+	ResponseType string
+}
+
 type grpcMethodTemplate struct {
 	ModulePath   string
 	ServiceName  string
@@ -750,6 +835,43 @@ type grpcMethodTemplate struct {
 	MethodName   string
 	RequestType  string
 	ResponseType string
+}
+
+func uniqueRequestTypes(services []ServiceMeta) []string {
+	seen := map[string]struct{}{}
+	var out []string
+	for _, svc := range services {
+		for _, method := range svc.Methods {
+			name := method.RequestType
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func goPackageName(goPackage string, fallback string) string {
+	if goPackage == "" {
+		return fallback
+	}
+	if idx := strings.LastIndex(goPackage, ";"); idx != -1 && idx < len(goPackage)-1 {
+		return goPackage[idx+1:]
+	}
+	parts := strings.Split(strings.TrimRight(goPackage, "/"), "/")
+	if len(parts) == 0 {
+		return fallback
+	}
+	name := parts[len(parts)-1]
+	if name == "" {
+		return fallback
+	}
+	return name
 }
 
 func buildMethodTemplates(services []ServiceMeta, prefix string, routeMap map[string]string, servicePrefix map[string]string) ([]methodTemplate, error) {
@@ -961,6 +1083,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -997,6 +1120,56 @@ func (n *NoopStore) Ping(ctx context.Context) error {
 
 func (n *NoopStore) Close() error {
 	return nil
+}
+
+// Call captures a stored RPC call.
+type Call struct {
+	Service  string
+	Method   string
+	Request  any
+	Response any
+}
+
+// MemoryStore keeps RPC calls in memory.
+type MemoryStore struct {
+	mu    sync.Mutex
+	calls []Call
+}
+
+// NewMemoryStore returns an in-memory store.
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{}
+}
+
+func (m *MemoryStore) SaveCall(ctx context.Context, service, method string, request, response any) error {
+	_ = ctx
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls = append(m.calls, Call{
+		Service:  service,
+		Method:   method,
+		Request:  request,
+		Response: response,
+	})
+	return nil
+}
+
+func (m *MemoryStore) Ping(ctx context.Context) error {
+	_ = ctx
+	return nil
+}
+
+func (m *MemoryStore) Close() error {
+	return nil
+}
+
+// Calls returns a snapshot of recorded calls.
+func (m *MemoryStore) Calls() []Call {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Call, len(m.calls))
+	copy(out, m.calls)
+	return out
 }
 
 // SQLiteStore stores RPC calls in sqlite.
@@ -1138,13 +1311,51 @@ import (
 )
 
 func (u *{{.StructName}}) {{.MethodName}}(ctx context.Context, req *pb.{{.RequestType}}) (*pb.{{.ResponseType}}, error) {
-	_ = req
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
 	// TODO: implement business logic.
 	resp := &pb.{{.ResponseType}}{}
 	if err := u.store.SaveCall(ctx, "{{.ServiceName}}", "{{.MethodName}}", req, resp); err != nil {
 		return nil, err
 	}
 	return resp, nil
+}
+`
+
+const hexServiceUsecaseTestTemplate = `package usecase
+
+import (
+	"context"
+	"testing"
+
+	"{{.ModulePath}}/internal/repository/persistence"
+	pb "{{.ModulePath}}/pkg"
+)
+
+func Test{{.StructName}}_{{.MethodName}}(t *testing.T) {
+	store := persistence.NewMemoryStore()
+	usecase := New{{.StructName}}(store)
+
+	req := &pb.{{.RequestType}}{}
+	resp, err := usecase.{{.MethodName}}(context.Background(), req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+
+	calls := store.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("expected 1 call, got %d", len(calls))
+	}
+	if calls[0].Service != "{{.ServiceName}}" || calls[0].Method != "{{.MethodName}}" {
+		t.Fatalf("unexpected call: %s/%s", calls[0].Service, calls[0].Method)
+	}
+	if calls[0].Request != req {
+		t.Fatalf("expected request to be recorded")
+	}
 }
 `
 
@@ -1205,7 +1416,9 @@ import (
 )
 
 func (u *{{.StructName}}) {{.MethodName}}(ctx context.Context, req *pb.{{.RequestType}}) (*pb.{{.ResponseType}}, error) {
-	_ = req
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
 	// TODO: implement business logic.
 	resp := &pb.{{.ResponseType}}{}
 	if err := u.store.SaveCall(ctx, "{{.ServiceName}}", "{{.MethodName}}", req, resp); err != nil {
@@ -1213,6 +1426,63 @@ func (u *{{.StructName}}) {{.MethodName}}(ctx context.Context, req *pb.{{.Reques
 	}
 	return resp, nil
 }
+`
+
+const cleanServiceImplTestTemplate = `package impl
+
+import (
+	"context"
+	"testing"
+
+	"{{.ModulePath}}/internal/repository/persistence"
+	pb "{{.ModulePath}}/pkg"
+)
+
+func Test{{.StructName}}_{{.MethodName}}(t *testing.T) {
+	store := persistence.NewMemoryStore()
+	usecase := New{{.StructName}}(store)
+
+	req := &pb.{{.RequestType}}{}
+	resp, err := usecase.{{.MethodName}}(context.Background(), req)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp == nil {
+		t.Fatal("expected response")
+	}
+
+	calls := store.Calls()
+	if len(calls) != 1 {
+		t.Fatalf("expected 1 call, got %d", len(calls))
+	}
+	if calls[0].Service != "{{.ServiceName}}" || calls[0].Method != "{{.MethodName}}" {
+		t.Fatalf("unexpected call: %s/%s", calls[0].Service, calls[0].Method)
+	}
+	if calls[0].Request != req {
+		t.Fatalf("expected request to be recorded")
+	}
+}
+`
+
+const validationTemplate = `package {{.PackageName}}
+
+{{- if .RequestTypes}}
+import "errors"
+
+{{- range .RequestTypes}}
+// Validate performs basic validation for {{.}}.
+func (x *{{.}}) Validate() error {
+	if x == nil {
+		return errors.New("request is required")
+	}
+	// TODO: add field-level validation.
+	return nil
+}
+
+{{- end}}
+{{- else}}
+// TODO: add request validators here.
+{{- end}}
 `
 
 const projectMakefileTemplate = `BINARY_GATEWAY ?= gateway
@@ -1250,14 +1520,16 @@ tidy:
 	go mod tidy
 
 .PHONY: dev
-
 dev:
-	go run ./cmd/gateway
+	go run ./cmd/combined
 
 .PHONY: dev-combined
-
 dev-combined:
 	go run ./cmd/combined
+
+.PHONY: dev-gateway
+dev-gateway:
+	go run ./cmd/gateway
 
 .PHONY: smoke
 smoke:
@@ -1388,6 +1660,31 @@ func (c Config) ObservabilityEnabled() bool {
 }
 `
 
+const configExampleTemplate = `# Example configuration values for runtime.
+# Copy this file and adjust values as needed.
+
+gateway_addr: ":8080"
+grpc_addr: ":50051"
+log_level: "info"
+app_name: "service"
+app_version: "dev"
+grpc_timeout: "3s"
+grpc_retry_attempts: 2
+grpc_retry_backoff: "200ms"
+observability: "otel"
+sqlite_dsn: "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+cors_allow_origins: ["*"]
+auth_mode: "none"
+auth_api_key: ""
+auth_jwt_secret: ""
+rate_limit_rps: 0
+rate_limit_burst: 0
+auth_public_paths: ["/healthz", "/readyz", "/openapi.json", "/openapi.yaml"]
+auth_required_paths: []
+auth_public_methods: []
+auth_required_methods: []
+`
+
 const exampleEnvTemplate = `GATEWAY_ADDR=:8080
 GRPC_ADDR=:50051
 LOG_LEVEL=info
@@ -1477,6 +1774,161 @@ func FromContext(ctx context.Context) *zap.Logger {
 		}
 	}
 	return zap.L()
+}
+
+// RequestFields holds metadata for request-scoped logs.
+type RequestFields struct {
+	RequestID string
+	UserID    string
+	Method    string
+	TraceID   string
+}
+
+// WithRequest returns a logger enriched with request-scoped fields.
+func WithRequest(ctx context.Context, fields RequestFields) *zap.Logger {
+	logger := FromContext(ctx)
+	if fields.RequestID != "" {
+		logger = logger.With(zap.String("request_id", fields.RequestID))
+	}
+	if fields.UserID != "" {
+		logger = logger.With(zap.String("user_id", fields.UserID))
+	}
+	if fields.Method != "" {
+		logger = logger.With(zap.String("method", fields.Method))
+	}
+	if fields.TraceID != "" {
+		logger = logger.With(zap.String("trace_id", fields.TraceID))
+	}
+	return logger
+}
+`
+
+const errorsTemplate = `package errors
+
+import (
+	stderrors "errors"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// Code represents a domain error code.
+type Code string
+
+const (
+	CodeInvalidArgument   Code = "invalid_argument"
+	CodeNotFound          Code = "not_found"
+	CodeAlreadyExists     Code = "already_exists"
+	CodePermissionDenied  Code = "permission_denied"
+	CodeUnauthenticated   Code = "unauthenticated"
+	CodeFailedPrecondition Code = "failed_precondition"
+	CodeResourceExhausted Code = "resource_exhausted"
+	CodeUnimplemented     Code = "unimplemented"
+	CodeUnavailable       Code = "unavailable"
+	CodeDeadlineExceeded  Code = "deadline_exceeded"
+	CodeInternal          Code = "internal"
+)
+
+// Error is a typed domain error.
+type Error struct {
+	Code    Code
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
+// New creates a new typed error.
+func New(code Code, message string) error {
+	return &Error{Code: code, Message: message}
+}
+
+// CodeOf extracts the domain code from an error.
+func CodeOf(err error) Code {
+	var typed *Error
+	if stderrors.As(err, &typed) {
+		return typed.Code
+	}
+	return CodeInternal
+}
+
+// MessageOf extracts the message from an error.
+func MessageOf(err error) string {
+	var typed *Error
+	if stderrors.As(err, &typed) {
+		return typed.Message
+	}
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// ToStatus converts domain errors to gRPC status errors.
+func ToStatus(err error) error {
+	if err == nil {
+		return nil
+	}
+	code := CodeOf(err)
+	message := MessageOf(err)
+	switch code {
+	case CodeInvalidArgument:
+		return status.Error(codes.InvalidArgument, message)
+	case CodeNotFound:
+		return status.Error(codes.NotFound, message)
+	case CodeAlreadyExists:
+		return status.Error(codes.AlreadyExists, message)
+	case CodePermissionDenied:
+		return status.Error(codes.PermissionDenied, message)
+	case CodeUnauthenticated:
+		return status.Error(codes.Unauthenticated, message)
+	case CodeFailedPrecondition:
+		return status.Error(codes.FailedPrecondition, message)
+	case CodeResourceExhausted:
+		return status.Error(codes.ResourceExhausted, message)
+	case CodeUnimplemented:
+		return status.Error(codes.Unimplemented, message)
+	case CodeUnavailable:
+		return status.Error(codes.Unavailable, message)
+	case CodeDeadlineExceeded:
+		return status.Error(codes.DeadlineExceeded, message)
+	default:
+		return status.Error(codes.Internal, message)
+	}
+}
+`
+
+const runtimeWireTemplate = `package runtime
+
+import (
+	"{{.ModulePath}}/internal/repository/persistence"
+	{{.UsecaseAlias}} "{{.ModulePath}}/{{.UsecasePkg}}"
+	grpcserver "{{.ModulePath}}/{{.ServerPkg}}"
+)
+
+// BuildStore initializes the persistence store and returns a close function.
+func BuildStore(dsn string) (persistence.Store, func() error, error) {
+	store, err := persistence.NewSQLiteStore(dsn)
+	if err != nil {
+		return nil, nil, err
+	}
+	return store, store.Close, nil
+}
+
+// BuildGRPCDeps wires usecase dependencies for gRPC handlers.
+func BuildGRPCDeps(store persistence.Store) grpcserver.Deps {
+	if store == nil {
+		store = persistence.NewNoopStore()
+	}
+	deps := grpcserver.Deps{}
+	{{- range .Services}}
+	deps.{{.Name}} = {{$.UsecaseAlias}}.New{{.StructName}}(store)
+	{{- end}}
+	return deps
 }
 `
 
@@ -2315,11 +2767,19 @@ const grpcServerHandlerMethodTemplate = `package grpcserver
 import (
 	"context"
 
+	apperrors "{{.ModulePath}}/internal/common/errors"
 	pb "{{.ModulePath}}/pkg"
 )
 
 func (s *{{.HandlerName}}) {{.MethodName}}(ctx context.Context, req *pb.{{.RequestType}}) (*pb.{{.ResponseType}}, error) {
-	return s.usecase.{{.MethodName}}(ctx, req)
+	if err := req.Validate(); err != nil {
+		return nil, apperrors.ToStatus(err)
+	}
+	resp, err := s.usecase.{{.MethodName}}(ctx, req)
+	if err != nil {
+		return nil, apperrors.ToStatus(err)
+	}
+	return resp, nil
 }
 `
 
@@ -2576,6 +3036,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"{{.ModulePath}}/internal/common/logger"
 	"go.uber.org/zap"
 )
 
@@ -2603,11 +3064,12 @@ func RequestID() fiber.Handler {
 			c.Set("x-request-id", requestID)
 		}
 		c.Locals("request_id", requestID)
-		reqLogger := zap.L().With(
-			zap.String("request_id", requestID),
-			zap.String("http.method", c.Method()),
-			zap.String("http.path", c.Path()),
-		)
+		reqLogger := logger.WithRequest(c.Context(), logger.RequestFields{
+			RequestID: requestID,
+			UserID:    c.Get("x-user-id"),
+			Method:    c.Method(),
+			TraceID:   c.Get("traceparent"),
+		})
 		c.Locals("logger", reqLogger)
 		return c.Next()
 	}
@@ -2832,10 +3294,12 @@ func UnaryServerRequestIDInterceptor() grpc.UnaryServerInterceptor {
 		if requestID == "" {
 			requestID = "grpc-" + time.Now().Format("20060102150405.000000000")
 		}
-		reqLogger := zap.L().With(
-			zap.String("request_id", requestID),
-			zap.String("grpc.method", info.FullMethod),
-		)
+		reqLogger := logger.WithRequest(ctx, logger.RequestFields{
+			RequestID: requestID,
+			UserID:    getMetadataValue(ctx, "x-user-id"),
+			Method:    info.FullMethod,
+			TraceID:   getMetadataValue(ctx, "traceparent"),
+		}).With(zap.String("grpc.method", info.FullMethod))
 		ctx = logger.WithContext(ctx, reqLogger)
 		ctx = context.WithValue(ctx, requestIDKey{}, requestID)
 		return handler(ctx, req)

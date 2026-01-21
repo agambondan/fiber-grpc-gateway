@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"example.com/hexagonal/calculator/internal/common/logger"
 	"go.uber.org/zap"
 )
 
@@ -34,11 +35,12 @@ func RequestID() fiber.Handler {
 			c.Set("x-request-id", requestID)
 		}
 		c.Locals("request_id", requestID)
-		reqLogger := zap.L().With(
-			zap.String("request_id", requestID),
-			zap.String("http.method", c.Method()),
-			zap.String("http.path", c.Path()),
-		)
+		reqLogger := logger.WithRequest(c.Context(), logger.RequestFields{
+			RequestID: requestID,
+			UserID:    c.Get("x-user-id"),
+			Method:    c.Method(),
+			TraceID:   c.Get("traceparent"),
+		})
 		c.Locals("logger", reqLogger)
 		return c.Next()
 	}

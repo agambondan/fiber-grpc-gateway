@@ -194,7 +194,7 @@ func grpcErrorToHTTP(c fiber.Ctx, err error) (int, fiber.Map) {
 		return fiber.StatusBadGateway, errorResponse(c, st.Code().String(), st.Message(), nil)
 	}
 }
- 
+
 func errorResponse(c fiber.Ctx, code string, message string, details any) fiber.Map {
 	requestID := c.Get("x-request-id")
 	return fiber.Map{

@@ -3,9 +3,17 @@ package grpcserver
 import (
 	"context"
 
+	apperrors "example.com/clean/calculator/internal/common/errors"
 	pb "example.com/clean/calculator/pkg"
 )
 
 func (s *CalculatorServiceHandler) Calculate(ctx context.Context, req *pb.CalculateRequest) (*pb.CalculateResponse, error) {
-	return s.usecase.Calculate(ctx, req)
+	if err := req.Validate(); err != nil {
+		return nil, apperrors.ToStatus(err)
+	}
+	resp, err := s.usecase.Calculate(ctx, req)
+	if err != nil {
+		return nil, apperrors.ToStatus(err)
+	}
+	return resp, nil
 }
