@@ -42,7 +42,7 @@ make lint-proto
 Run gateway:
 
 ` + "```bash" + `
-go run ./cmd/gateway
+make dev-gateway
 ` + "```" + `
 
 Gateway route prefix can be customized using the generator flag ` + "`--route-prefix`" + `.
@@ -64,7 +64,7 @@ Sample route config is generated as ` + "`routes.yaml`" + `.
 Run gateway and gRPC server in the same process:
 
 ` + "```bash" + `
-go run ./cmd/combined
+make dev
 ` + "```" + `
 
 ## Configuration
@@ -74,6 +74,8 @@ Copy ` + "`example.env`" + ` and adjust values as needed:
 ` + "```bash" + `
 cp example.env .env
 ` + "```" + `
+
+Alternatively, use ` + "`config.example.yaml`" + ` as a reference for file-based configuration.
 
 Environment variables:
 
@@ -86,6 +88,23 @@ Environment variables:
 - ` + "`OBSERVABILITY`" + ` (default ` + "`otel`" + `)
 - ` + "`OTEL_EXPORTER_OTLP_ENDPOINT`" + ` (default empty)
 - ` + "`OTEL_EXPORTER_OTLP_INSECURE`" + ` (default ` + "`true`" + `)
+
+## Validation
+
+Request validation stubs are available in ` + "`pkg/validation.go`" + `. Each request message has a ` + "`Validate()`" + ` method stub to keep business logic clean.
+
+## Wiring
+
+Use ` + "`internal/common/runtime/wire.go`" + ` to bootstrap persistence stores and gRPC dependencies without a DI framework.
+
+## Testing
+
+Usecase tests are table-driven and use Mockery-generated mocks:
+
+` + "```bash" + `
+go generate ./internal/repository/persistence
+go test ./internal/service/...
+` + "```" + `
 
 ## Observability
 

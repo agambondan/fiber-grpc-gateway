@@ -25,6 +25,7 @@ generated/
     repository/
       grpcclient/
       persistence/
+        mocks/
     transport/
       controllers/
         grpcserver/

@@ -71,6 +71,8 @@ message ListResponse {}
 	assertExists(t, filepath.Join(outDir, "cmd", "combined", "main.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "transport", "httpfiber", "handler.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "repository", "grpcclient", "client.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "repository", "persistence", "mocks", "store.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "repository", "persistence", "mocks", "store.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "common", "observability", "otel.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "common", "observability", "grpc.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "common", "observability", "metrics.go"))

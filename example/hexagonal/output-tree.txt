@@ -27,6 +27,7 @@ generated/
     repository/
       grpcclient/
       persistence/
+        mocks/
     transport/
       grpcserver/
       httpfiber/

@@ -112,6 +112,7 @@ func Plan(cfg Config) ([]string, error) {
 		filepath.Join("internal", "common", "observability", "grpc.go"),
 		filepath.Join("internal", "common", "observability", "metrics.go"),
 		filepath.Join("internal", "repository", "persistence", "persistence.go"),
+		filepath.Join("internal", "repository", "persistence", "mocks", "store.go"),
 		filepath.Join("internal", "repository", "grpcclient", "client.go"),
 		filepath.Join("internal", "model", "model.go"),
 		filepath.Join("internal", "transport", "middleware", "http.go"),
