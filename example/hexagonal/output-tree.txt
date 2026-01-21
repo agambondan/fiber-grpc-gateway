@@ -11,6 +11,11 @@ generated/
     combined/
     gateway/
     server/
+  docs/
+    redoc.html
+    redocly.yaml
+  mocks/
+    store.go
   internal/
     common/
       config/
@@ -27,7 +32,6 @@ generated/
     repository/
       grpcclient/
       persistence/
-        mocks/
     transport/
       grpcserver/
       httpfiber/

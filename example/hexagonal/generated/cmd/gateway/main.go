@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"example.com/hexagonal/calculator/internal/common/config"
@@ -31,17 +30,7 @@ func main() {
 	defer shutdown()
 
 	app := fiber.New()
-	app.Use(
-		middleware.Recover(),
-		middleware.RequestID(),
-		middleware.Logger(),
-		middleware.Auth(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicPaths, ","), strings.Split(cfg.AuthRequiredPaths, ",")),
-		middleware.RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst),
-		middleware.CORS(strings.Split(cfg.CORSAllowOrigins, ",")),
-	)
-	if cfg.ObservabilityEnabled() {
-		app.Use(observability.HTTPMetricsMiddleware())
-	}
+	middleware.RegisterMiddlewares(app, cfg, zap.L())
 	handler, err := httpfiber.New(cfg.GRPCAddr, grpcclient.Options{
 		Timeout:       cfg.GRPCTimeout,
 		RetryAttempts: cfg.GRPCRetryAttempts,

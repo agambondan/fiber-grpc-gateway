@@ -17,6 +17,9 @@ func main() {
 	printBanner(os.Stdout)
 	var (
 		protoArg            string
+		protoDir            string
+		protoExclude        string
+		protoExcludeDirs    string
 		outDir              string
 		arch                string
 		httpMapping         string
@@ -48,6 +51,9 @@ func main() {
 	)
 
 	flag.StringVar(&protoArg, "proto", "", "Comma-separated .proto file paths")
+	flag.StringVar(&protoDir, "proto-dir", "", "Scan directory for .proto files (recursive)")
+	flag.StringVar(&protoExclude, "proto-exclude", "", "Comma-separated proto filenames or paths to exclude")
+	flag.StringVar(&protoExcludeDirs, "proto-exclude-dirs", "", "Comma-separated directory names or paths to exclude")
 	flag.StringVar(&outDir, "out", "./out", "Output directory")
 	flag.StringVar(&arch, "arch", "hexagonal", "Architecture: hexagonal|clean")
 	flag.StringVar(&httpMapping, "http-mapping", "annotations", "HTTP mapping: annotations|config|hybrid")
@@ -83,6 +89,9 @@ func main() {
 			outDir:              outDir,
 			arch:                arch,
 			httpMapping:         httpMapping,
+			protoDir:            protoDir,
+			protoExclude:        protoExclude,
+			protoExcludeDirs:    protoExcludeDirs,
 			openapi:             openapi,
 			openapiTitle:        openapiTitle,
 			openapiVersion:      openapiVersion,
@@ -123,14 +132,17 @@ func main() {
 		return
 	}
 
-	if protoArg == "" && !sample {
-		fmt.Fprintln(os.Stderr, "--proto is required")
+	if protoArg == "" && protoDir == "" && !sample {
+		fmt.Fprintln(os.Stderr, "--proto or --proto-dir is required")
 		os.Exit(2)
 	}
 
 	protoFiles := splitCommaList(protoArg)
 	cfg := generator.Config{
 		ProtoFiles:          protoFiles,
+		ProtoDir:            protoDir,
+		ProtoExcludeFiles:   splitCommaList(protoExclude),
+		ProtoExcludeDirs:    splitCommaList(protoExcludeDirs),
 		OutDir:              outDir,
 		Arch:                arch,
 		HTTPMapping:         httpMapping,
@@ -188,6 +200,9 @@ type defaultConfig struct {
 	outDir              string
 	arch                string
 	httpMapping         string
+	protoDir            string
+	protoExclude        string
+	protoExcludeDirs    string
 	openapi             bool
 	openapiTitle        string
 	openapiVersion      string
@@ -225,7 +240,7 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 	var protoFiles []string
 	if !useSample {
 		for {
-			value, err := promptString(reader, "Proto files (comma-separated) [required]: ", "")
+			value, err := promptString(reader, "Proto files (comma-separated) [required] (tip: use proto-dir to scan folder): ", "")
 			if err != nil {
 				return generator.Config{}, false, err
 			}
@@ -233,23 +248,46 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 			if len(protoFiles) > 0 {
 				break
 			}
-			fmt.Println("Proto files are required unless using sample.")
+			protoDir, err := promptString(reader, "Proto dir to scan [optional] (scans recursively): ", def.protoDir)
+			if err != nil {
+				return generator.Config{}, false, err
+			}
+			if protoDir != "" {
+				def.protoDir = protoDir
+				break
+			}
+			fmt.Println("Proto files or proto dir are required unless using sample.")
 		}
 	}
 
-	outDir, err := promptString(reader, "Output directory [optional] ("+def.outDir+"): ", def.outDir)
+	outDir, err := promptString(reader, "Output directory [optional] ("+def.outDir+") (tip: will be created if missing): ", def.outDir)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	arch, err := promptChoice(reader, "Architecture [optional] (hexagonal|clean) ("+def.arch+"): ", []string{"hexagonal", "clean"}, def.arch)
+	arch, err := promptChoice(reader, "Architecture [optional] (hexagonal|clean) ("+def.arch+") (note: both generate same runtime): ", []string{"hexagonal", "clean"}, def.arch)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	httpMapping, err := promptChoice(reader, "HTTP mapping [optional] (annotations|config|hybrid) ("+def.httpMapping+"): ", []string{"annotations", "config", "hybrid"}, def.httpMapping)
+	httpMapping, err := promptChoice(reader, "HTTP mapping [optional] (annotations|config|hybrid) ("+def.httpMapping+") (note: annotations recommended): ", []string{"annotations", "config", "hybrid"}, def.httpMapping)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	openapi, err := promptBool(reader, "Enable OpenAPI [optional] (y/N): ", def.openapi)
+	protoDir := def.protoDir
+	if protoDir == "" {
+		protoDir, err = promptString(reader, "Proto dir to scan [optional] ("+def.protoDir+") (scan recursively): ", def.protoDir)
+		if err != nil {
+			return generator.Config{}, false, err
+		}
+	}
+	protoExclude, err := promptString(reader, "Proto exclude files [optional] ("+def.protoExclude+") (comma-separated): ", def.protoExclude)
+	if err != nil {
+		return generator.Config{}, false, err
+	}
+	protoExcludeDirs, err := promptString(reader, "Proto exclude dirs [optional] ("+def.protoExcludeDirs+") (comma-separated): ", def.protoExcludeDirs)
+	if err != nil {
+		return generator.Config{}, false, err
+	}
+	openapi, err := promptBool(reader, "Enable OpenAPI [optional] (y/N) (docs served at /openapi.*): ", def.openapi)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
@@ -265,39 +303,39 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	observability, err := promptChoice(reader, "Observability [optional] (otel|none) ("+def.observability+"): ", []string{"otel", "none"}, def.observability)
+	observability, err := promptChoice(reader, "Observability [optional] (otel|none) ("+def.observability+") (otel recommended): ", []string{"otel", "none"}, def.observability)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	auth, err := promptChoice(reader, "Auth [optional] (none|apikey|jwt) ("+def.auth+"): ", []string{"none", "apikey", "jwt"}, def.auth)
+	auth, err := promptChoice(reader, "Auth [optional] (none|apikey|jwt) ("+def.auth+") (note: set keys/secrets in env): ", []string{"none", "apikey", "jwt"}, def.auth)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	authPublicPaths, err := promptString(reader, "Auth public paths [optional] ("+def.authPublicPaths+"): ", def.authPublicPaths)
+	authPublicPaths, err := promptString(reader, "Auth public paths [optional] ("+def.authPublicPaths+") (comma-separated): ", def.authPublicPaths)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	authRequiredPaths, err := promptString(reader, "Auth required paths [optional] ("+def.authRequiredPaths+"): ", def.authRequiredPaths)
+	authRequiredPaths, err := promptString(reader, "Auth required paths [optional] ("+def.authRequiredPaths+") (overrides public): ", def.authRequiredPaths)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	authPublicMethods, err := promptString(reader, "Auth public gRPC methods [optional] ("+def.authPublicMethods+"): ", def.authPublicMethods)
+	authPublicMethods, err := promptString(reader, "Auth public gRPC methods [optional] ("+def.authPublicMethods+") (comma-separated): ", def.authPublicMethods)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	authRequiredMethods, err := promptString(reader, "Auth required gRPC methods [optional] ("+def.authRequiredMethods+"): ", def.authRequiredMethods)
+	authRequiredMethods, err := promptString(reader, "Auth required gRPC methods [optional] ("+def.authRequiredMethods+") (overrides public): ", def.authRequiredMethods)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	rateLimitRPS, err := promptFloat(reader, "Rate limit RPS [optional] ("+formatFloat(def.rateLimitRPS)+"): ", def.rateLimitRPS)
+	rateLimitRPS, err := promptFloat(reader, "Rate limit RPS [optional] ("+formatFloat(def.rateLimitRPS)+") (0 disables): ", def.rateLimitRPS)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	rateLimitBurst, err := promptInt(reader, "Rate limit burst [optional] ("+fmt.Sprintf("%d", def.rateLimitBurst)+"): ", def.rateLimitBurst)
+	rateLimitBurst, err := promptInt(reader, "Rate limit burst [optional] ("+fmt.Sprintf("%d", def.rateLimitBurst)+") (0 disables): ", def.rateLimitBurst)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	k8s, err := promptBool(reader, "Generate Kubernetes [optional] (Y/n): ", def.k8s)
+	k8s, err := promptBool(reader, "Generate Kubernetes [optional] (Y/n) (includes base + overlays): ", def.k8s)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
@@ -305,49 +343,52 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	docker, err := promptBool(reader, "Generate Dockerfiles [optional] (Y/n): ", def.docker)
+	docker, err := promptBool(reader, "Generate Dockerfiles [optional] (Y/n) (gateway+server): ", def.docker)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	gatewayMode, err := promptChoice(reader, "Gateway mode [optional] (grpc|direct) ("+def.gatewayMode+"): ", []string{"grpc", "direct"}, def.gatewayMode)
+	gatewayMode, err := promptChoice(reader, "Gateway mode [optional] (grpc|direct) ("+def.gatewayMode+") (grpc recommended): ", []string{"grpc", "direct"}, def.gatewayMode)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	modulePath, err := promptString(reader, "Module path [optional] ("+def.modulePath+"): ", def.modulePath)
+	modulePath, err := promptString(reader, "Module path [optional] ("+def.modulePath+") (auto from go_package if empty): ", def.modulePath)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	routePrefix, err := promptString(reader, "Route prefix [optional] ("+def.routePrefix+"): ", def.routePrefix)
+	routePrefix, err := promptString(reader, "Route prefix [optional] ("+def.routePrefix+") (e.g. /v1): ", def.routePrefix)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	routeConfig, err := promptString(reader, "Route config file [optional] ("+def.routeConfig+"): ", def.routeConfig)
+	routeConfig, err := promptString(reader, "Route config file [optional] ("+def.routeConfig+") (YAML/JSON/TOML): ", def.routeConfig)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	routeMap, err := promptKeyValueList(reader, "Add route-map entry? [optional] (y/N): ")
+	routeMap, err := promptKeyValueList(reader, "Add route-map entry? [optional] (y/N) (Service.Method=/path): ")
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	servicePrefix, err := promptKeyValueList(reader, "Add service-prefix entry? [optional] (y/N): ")
+	servicePrefix, err := promptKeyValueList(reader, "Add service-prefix entry? [optional] (y/N) (Service=/v2): ")
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	force, err := promptBool(reader, "Force overwrite output [optional] (y/N): ", def.force)
+	force, err := promptBool(reader, "Force overwrite output [optional] (y/N) (will replace files): ", def.force)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	binName, err := promptString(reader, "Binary name [optional] ("+def.binName+"): ", def.binName)
+	binName, err := promptString(reader, "Binary name [optional] ("+def.binName+") (for README only): ", def.binName)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
-	planOnly, err := promptBool(reader, "Plan only (no files written) [optional] (y/N): ", def.plan)
+	planOnly, err := promptBool(reader, "Plan only (no files written) [optional] (y/N) (preview files): ", def.plan)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
 
 	cfg := generator.Config{
 		ProtoFiles:          protoFiles,
+		ProtoDir:            protoDir,
+		ProtoExcludeFiles:   splitCommaList(protoExclude),
+		ProtoExcludeDirs:    splitCommaList(protoExcludeDirs),
 		OutDir:              outDir,
 		Arch:                arch,
 		HTTPMapping:         httpMapping,
@@ -455,6 +496,13 @@ func confirmSummary(reader *bufio.Reader, cfg generator.Config) error {
 	fmt.Println()
 	fmt.Println("Summary:")
 	fmt.Printf("- proto: %s\n", strings.Join(cfg.ProtoFiles, ","))
+	fmt.Printf("- proto-dir: %s\n", cfg.ProtoDir)
+	if len(cfg.ProtoExcludeFiles) > 0 {
+		fmt.Printf("- proto-exclude: %s\n", strings.Join(cfg.ProtoExcludeFiles, ","))
+	}
+	if len(cfg.ProtoExcludeDirs) > 0 {
+		fmt.Printf("- proto-exclude-dirs: %s\n", strings.Join(cfg.ProtoExcludeDirs, ","))
+	}
 	fmt.Printf("- sample: %v\n", cfg.Sample)
 	fmt.Printf("- out: %s\n", cfg.OutDir)
 	fmt.Printf("- arch: %s\n", cfg.Arch)

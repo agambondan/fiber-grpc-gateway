@@ -41,6 +41,8 @@ Use `--route-map` to override a specific route, e.g. `--route-map CampaignServic
 
 You can also provide a YAML/JSON/TOML file via `--route-config` (keys `Service.Method` or `method`).
 
+To scan a directory for proto files, use `--proto-dir` (recursive). Exclude files with `--proto-exclude` and folders with `--proto-exclude-dirs`.
+
 Proto-level route prefix can be set with `option gateway_route_prefix = "/v2";` when `--route-prefix` is not explicitly provided.
 
 Per-service prefix is supported via `--service-prefix` (e.g. `--service-prefix AuditService=/audit`).
@@ -124,7 +126,7 @@ For each RPC method in all services, the gateway exposes:
 
 ## OpenAPI
 
-Generated files live in `api/openapi`. Customize via `--openapi-title`, `--openapi-version`, and `--openapi-server`.
+Generated files live in `api/openapi`. Docs are served at `/docs` using Redocly (see `docs/redoc.html`). Customize via `--openapi-title`, `--openapi-version`, and `--openapi-server`.
 
 ## Architecture
 

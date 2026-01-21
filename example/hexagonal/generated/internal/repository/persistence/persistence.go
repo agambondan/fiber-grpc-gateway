@@ -10,7 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:generate go run github.com/vektra/mockery/v2@v2.43.2 --name Store --dir . --output ./mocks --outpkg mocks
+//go:generate go run github.com/vektra/mockery/v2@v2.43.2 --name Store --dir . --output ../../../mocks --outpkg mocks
 
 // Store persists RPC request/response payloads.
 type Store interface {

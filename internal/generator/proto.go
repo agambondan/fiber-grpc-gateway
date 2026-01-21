@@ -110,8 +110,8 @@ func parseProtoFile(path string, meta *ProtoMeta, seenServices map[string]struct
 			if match := rpcRe.FindStringSubmatch(line); len(match) == 4 {
 				method := RPCMethod{
 					Name:         match[1],
-					RequestType:  match[2],
-					ResponseType: match[3],
+					RequestType:  normalizeRPCType(match[2]),
+					ResponseType: normalizeRPCType(match[3]),
 				}
 				if meta.PrimaryRPC.Name == "" {
 					meta.PrimaryRPC = method
@@ -133,6 +133,14 @@ func parseProtoFile(path string, meta *ProtoMeta, seenServices map[string]struct
 		return fmt.Errorf("scan proto: %w", err)
 	}
 	return nil
+}
+
+func normalizeRPCType(raw string) string {
+	if raw == "" {
+		return raw
+	}
+	parts := strings.Split(raw, ".")
+	return parts[len(parts)-1]
 }
 
 func parseServicePrefixOption(value string) map[string]string {

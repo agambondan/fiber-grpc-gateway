@@ -21,6 +21,11 @@ type Config struct {
 	Observability string
 	SQLiteDSN   string
 	CORSAllowOrigins string
+	EnableCSRF bool
+	CookieSecure bool
+	CookieSameSite string
+	RequestTimeoutSec int
+	UploadsDir string
 	AuthMode string
 	AuthAPIKey string
 	AuthJWTSecret string
@@ -46,6 +51,11 @@ func Load() Config {
 		Observability: getEnv("OBSERVABILITY", "otel"),
 		SQLiteDSN:   getEnv("SQLITE_DSN", "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"),
 		CORSAllowOrigins: getEnv("CORS_ALLOW_ORIGINS", "*"),
+		EnableCSRF: getEnvBool("ENABLE_CSRF", false),
+		CookieSecure: getEnvBool("COOKIE_SECURE", true),
+		CookieSameSite: getEnv("COOKIE_SAME_SITE", "Lax"),
+		RequestTimeoutSec: getEnvInt("REQUEST_TIMEOUT_SEC", 0),
+		UploadsDir: getEnv("UPLOADS_DIR", ""),
 		AuthMode: getEnv("AUTH_MODE", "none"),
 		AuthAPIKey: getEnv("AUTH_API_KEY", ""),
 		AuthJWTSecret: getEnv("AUTH_JWT_SECRET", ""),
@@ -69,6 +79,18 @@ func getEnvInt(key string, fallback int) int {
 	if value := os.Getenv(key); value != "" {
 		if parsed, err := strconv.Atoi(value); err == nil {
 			return parsed
+		}
+	}
+	return fallback
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	if value := os.Getenv(key); value != "" {
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "1", "true", "yes", "y":
+			return true
+		case "0", "false", "no", "n":
+			return false
 		}
 	}
 	return fallback

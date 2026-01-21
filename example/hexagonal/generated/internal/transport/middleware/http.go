@@ -3,11 +3,27 @@ package middleware
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
+	"example.com/hexagonal/calculator/internal/common/config"
 	"example.com/hexagonal/calculator/internal/common/logger"
+	"example.com/hexagonal/calculator/internal/common/observability"
+	monitorMiddleware "github.com/gofiber/contrib/v3/monitor"
+	zapMiddleware "github.com/gofiber/contrib/v3/zap"
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
+	"github.com/gofiber/fiber/v3/middleware/compress"
+	"github.com/gofiber/fiber/v3/middleware/cors"
+	"github.com/gofiber/fiber/v3/middleware/csrf"
+	"github.com/gofiber/fiber/v3/middleware/etag"
+	fiberRecover "github.com/gofiber/fiber/v3/middleware/recover"
+	"github.com/gofiber/fiber/v3/middleware/requestid"
+	"github.com/gofiber/fiber/v3/middleware/static"
+	"github.com/gofiber/fiber/v3/middleware/timeout"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
 )
 
@@ -23,6 +39,104 @@ func Recover() fiber.Handler {
 			}
 		}()
 		return c.Next()
+	}
+}
+
+// RegisterMiddlewares wires common HTTP middleware in order.
+func RegisterMiddlewares(app *fiber.App, cfg config.Config, zlog *zap.Logger) {
+	app.Use(requestid.New())
+	app.Use(fiberRecover.New())
+	app.Use(RequestID())
+	app.Use(Recover())
+
+	skipStreaming := func(c fiber.Ctx) bool {
+		path := c.Path()
+		if path == "/metrics" || path == "/monitor" {
+			return true
+		}
+		if strings.Contains(path, "/stream") || strings.Contains(path, "/login-stream") || strings.Contains(path, "/storage/upload") {
+			return true
+		}
+		return false
+	}
+
+	app.Use(compress.New(compress.Config{
+		Next: skipStreaming,
+	}))
+	app.Use(etag.New(etag.Config{
+		Next: skipStreaming,
+	}))
+	if zlog != nil {
+		app.Use(zapMiddleware.New(zapMiddleware.Config{
+			Logger: zlog,
+		}))
+	}
+
+	allowedOrigins := splitComma(cfg.CORSAllowOrigins)
+	if len(allowedOrigins) == 0 {
+		allowedOrigins = []string{"*"}
+	}
+	allowCredentials := !slices.Contains(allowedOrigins, "*")
+	app.Use(cors.New(cors.Config{
+		AllowOrigins:     allowedOrigins,
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-API-Key", "X-Support-Session"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowCredentials: allowCredentials,
+	}))
+	app.Use(Auth(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, splitComma(cfg.AuthPublicPaths), splitComma(cfg.AuthRequiredPaths)))
+	app.Use(RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst))
+
+	if cfg.EnableCSRF {
+		trustedOrigins := allowedOrigins
+		if len(trustedOrigins) == 1 && trustedOrigins[0] == "*" {
+			trustedOrigins = nil
+		}
+		app.Use(csrf.New(csrf.Config{
+			Next: func(c fiber.Ctx) bool {
+				if strings.TrimSpace(c.Get("Authorization")) != "" {
+					return true
+				}
+				if strings.TrimSpace(c.Get("X-API-Key")) != "" {
+					return true
+				}
+				if strings.TrimSpace(c.Query("access_token")) != "" {
+					return true
+				}
+				if strings.Contains(c.Path(), "/stream") || strings.Contains(c.Path(), "/login-stream") {
+					return true
+				}
+				return false
+			},
+			CookieSecure:   cfg.CookieSecure,
+			CookieSameSite: cfg.CookieSameSite,
+			CookieHTTPOnly: true,
+			TrustedOrigins: trustedOrigins,
+		}))
+	}
+
+	uploadsDir := cfg.UploadsDir
+	if uploadsDir == "" {
+		uploadsDir = filepath.Join("data", "uploads")
+	}
+	app.Use("/uploads", static.New(uploadsDir))
+
+	if cfg.ObservabilityEnabled() {
+		app.Use(OpenTelemetry())
+	}
+	app.Use(RequestLogger(zlog))
+	app.Use(ResponseEnvelope())
+	app.Use(Prometheus())
+
+	app.Get("/metrics", adaptor.HTTPHandler(promhttp.Handler()))
+	app.Get("/monitor", monitorMiddleware.New())
+
+	if cfg.RequestTimeoutSec > 0 {
+		app.Use(timeout.New(func(c fiber.Ctx) error {
+			return c.Next()
+		}, timeout.Config{
+			Timeout: time.Duration(cfg.RequestTimeoutSec) * time.Second,
+			Next:    skipStreaming,
+		}))
 	}
 }
 
@@ -63,6 +177,46 @@ func Logger() fiber.Handler {
 		)
 		return err
 	}
+}
+
+// RequestLogger logs HTTP requests using the provided logger.
+func RequestLogger(zlog *zap.Logger) fiber.Handler {
+	if zlog == nil {
+		return Logger()
+	}
+	return func(c fiber.Ctx) error {
+		start := time.Now()
+		err := c.Next()
+		requestID := requestIDFromLocals(c)
+		status := c.Response().StatusCode()
+		zlog.Info("http request",
+			zap.String("http.method", c.Method()),
+			zap.String("http.path", c.Path()),
+			zap.Int("http.status_code", status),
+			zap.Int64("http.duration_ms", time.Since(start).Milliseconds()),
+			zap.String("request_id", requestID),
+		)
+		return err
+	}
+}
+
+// ResponseEnvelope is a placeholder for response shaping.
+func ResponseEnvelope() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		return c.Next()
+	}
+}
+
+// Prometheus is a placeholder for metrics middleware.
+func Prometheus() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		return c.Next()
+	}
+}
+
+// OpenTelemetry wires the otel middleware when enabled by caller.
+func OpenTelemetry() fiber.Handler {
+	return observability.HTTPMetricsMiddleware()
 }
 
 // CORS applies a minimal CORS policy.
@@ -233,4 +387,15 @@ func requestLogger(c fiber.Ctx) *zap.Logger {
 		}
 	}
 	return zap.L()
+}
+
+func splitComma(input string) []string {
+	var out []string
+	for _, item := range strings.Split(input, ",") {
+		value := strings.TrimSpace(item)
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
 }

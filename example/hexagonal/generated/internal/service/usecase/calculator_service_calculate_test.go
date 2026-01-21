@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	mocks "example.com/hexagonal/calculator/internal/repository/persistence/mocks"
+	mocks "example.com/hexagonal/calculator/mocks"
 	pb "example.com/hexagonal/calculator/pkg"
 	"github.com/stretchr/testify/mock"
 )

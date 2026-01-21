@@ -16,6 +16,9 @@ import (
 // Config captures generation inputs.
 type Config struct {
 	ProtoFiles          []string
+	ProtoDir            string
+	ProtoExcludeFiles   []string
+	ProtoExcludeDirs    []string
 	OutDir              string
 	Arch                string
 	HTTPMapping         string
@@ -112,7 +115,7 @@ func Plan(cfg Config) ([]string, error) {
 		filepath.Join("internal", "common", "observability", "grpc.go"),
 		filepath.Join("internal", "common", "observability", "metrics.go"),
 		filepath.Join("internal", "repository", "persistence", "persistence.go"),
-		filepath.Join("internal", "repository", "persistence", "mocks", "store.go"),
+		filepath.Join("mocks", "store.go"),
 		filepath.Join("internal", "repository", "grpcclient", "client.go"),
 		filepath.Join("internal", "model", "model.go"),
 		filepath.Join("internal", "transport", "middleware", "http.go"),
@@ -186,6 +189,8 @@ func Plan(cfg Config) ([]string, error) {
 		files = append(files,
 			filepath.Join("api", "openapi", "openapi.yaml"),
 			filepath.Join("api", "openapi", "openapi.json"),
+			filepath.Join("docs", "redocly.yaml"),
+			filepath.Join("docs", "redoc.html"),
 		)
 	}
 
@@ -223,7 +228,7 @@ func Plan(cfg Config) ([]string, error) {
 }
 
 func prepareConfig(cfg Config) (Config, ProtoMeta, error) {
-	if len(cfg.ProtoFiles) == 0 {
+	if len(cfg.ProtoFiles) == 0 && strings.TrimSpace(cfg.ProtoDir) == "" {
 		if !cfg.Sample {
 			return Config{}, ProtoMeta{}, errors.New("no proto files provided")
 		}
@@ -267,6 +272,14 @@ func prepareConfig(cfg Config) (Config, ProtoMeta, error) {
 	cfg.RouteMap = normalizeRouteMap(routeMap)
 	cfg.ServicePrefix = normalizeServicePrefixMap(cfg.ServicePrefix)
 
+	if strings.TrimSpace(cfg.ProtoDir) != "" {
+		collected, err := collectProtoFiles(cfg.ProtoDir, cfg.ProtoExcludeFiles, cfg.ProtoExcludeDirs)
+		if err != nil {
+			return Config{}, ProtoMeta{}, err
+		}
+		cfg.ProtoFiles = append(cfg.ProtoFiles, collected...)
+	}
+
 	meta, err := loadProtoMeta(cfg)
 	if err != nil {
 		return Config{}, ProtoMeta{}, err
@@ -303,6 +316,105 @@ func loadProtoMeta(cfg Config) (ProtoMeta, error) {
 	return sampleProtoMeta(), nil
 }
 
+func collectProtoFiles(root string, excludeFiles []string, excludeDirs []string) ([]string, error) {
+	root = filepath.Clean(root)
+	fileExcludes := normalizeExcludeFiles(excludeFiles)
+	dirExcludes := normalizeExcludeDirs(excludeDirs)
+	var files []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if shouldSkipDir(path, root, dirExcludes) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(path) != ".proto" {
+			return nil
+		}
+		if shouldSkipFile(path, fileExcludes) {
+			return nil
+		}
+		files = append(files, path)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+func normalizeExcludeFiles(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		out = append(out, filepath.Clean(trimmed))
+	}
+	return out
+}
+
+func normalizeExcludeDirs(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "" {
+			continue
+		}
+		out = append(out, filepath.Clean(trimmed))
+	}
+	return out
+}
+
+func shouldSkipDir(path string, root string, excludeDirs []string) bool {
+	for _, exclude := range excludeDirs {
+		if exclude == "" {
+			continue
+		}
+		if filepath.IsAbs(exclude) {
+			if path == exclude || strings.HasPrefix(path, exclude+string(os.PathSeparator)) {
+				return true
+			}
+			continue
+		}
+		base := filepath.Base(path)
+		if base == exclude {
+			return true
+		}
+		rel, err := filepath.Rel(root, path)
+		if err == nil && rel == exclude {
+			return true
+		}
+		if strings.Contains(path, string(os.PathSeparator)+exclude+string(os.PathSeparator)) {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldSkipFile(path string, excludeFiles []string) bool {
+	base := filepath.Base(path)
+	for _, exclude := range excludeFiles {
+		if exclude == "" {
+			continue
+		}
+		if filepath.IsAbs(exclude) || strings.Contains(exclude, string(os.PathSeparator)) || strings.HasSuffix(exclude, ".proto") {
+			if filepath.Clean(path) == filepath.Clean(exclude) {
+				return true
+			}
+			continue
+		}
+		if base == exclude {
+			return true
+		}
+	}
+	return false
+}
+
 func ensureOutDir(outDir string, force bool) error {
 	info, err := os.Stat(outDir)
 	if err != nil {
@@ -332,6 +444,7 @@ func buildLayout(arch string, docker bool, k8s bool) ([]string, error) {
 		"api/proto",
 		"api/openapi",
 		"assets",
+		"docs",
 		"cmd/combined",
 		"cmd/gateway",
 		"cmd/server",

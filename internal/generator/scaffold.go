@@ -66,6 +66,11 @@ func writeScaffold(cfg Config, meta ProtoMeta) error {
 	if err := writeValidation(cfg, meta); err != nil {
 		return err
 	}
+	if cfg.OpenAPI {
+		if err := writeRedocDocs(cfg); err != nil {
+			return err
+		}
+	}
 	if err := writeGRPCClient(cfg, meta); err != nil {
 		return err
 	}
@@ -378,7 +383,7 @@ func writeDomainLayers(cfg Config, meta ProtoMeta) error {
 }
 
 func writePersistenceMocks(cfg Config) error {
-	path := filepath.Join(cfg.OutDir, "internal", "repository", "persistence", "mocks", "store.go")
+	path := filepath.Join(cfg.OutDir, "mocks", "store.go")
 	return writeTemplate(path, persistenceMockTemplate, nil)
 }
 
@@ -457,6 +462,7 @@ func writeGatewayHandler(cfg Config, meta ProtoMeta) error {
 		RoutePath    string
 		RoutePrefix  string
 		Methods      []methodTemplate
+		OpenAPI      bool
 	}{
 		ModulePath:   cfg.ModulePath,
 		HasRPC:       meta.PrimaryRPC.Name != "",
@@ -466,6 +472,7 @@ func writeGatewayHandler(cfg Config, meta ProtoMeta) error {
 		RoutePath:    strings.ToLower(meta.PrimaryRPC.Name),
 		RoutePrefix:  cfg.RoutePrefix,
 		Methods:      methods,
+		OpenAPI:      cfg.OpenAPI,
 	}
 	return writeTemplate(path, gatewayHandlerTemplate, data)
 }
@@ -480,6 +487,20 @@ func writeValidation(cfg Config, meta ProtoMeta) error {
 		RequestTypes: uniqueRequestTypes(meta.Services),
 	}
 	return writeTemplate(path, validationTemplate, data)
+}
+
+func writeRedocDocs(cfg Config) error {
+	base := filepath.Join(cfg.OutDir, "docs")
+	files := map[string]string{
+		filepath.Join(base, "redocly.yaml"): redoclyTemplate,
+		filepath.Join(base, "redoc.html"):   redocHTMLTemplate,
+	}
+	for path, tmpl := range files {
+		if err := writeTemplate(path, tmpl, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func writeGRPCClient(cfg Config, meta ProtoMeta) error {
@@ -1059,6 +1080,9 @@ go 1.22
 
 require (
 	github.com/gofiber/fiber/v3 v3.0.0-rc.3
+	github.com/gofiber/contrib/v3/monitor v1.0.0-rc.1
+	github.com/gofiber/contrib/v3/zap v1.0.0-rc.1
+	github.com/prometheus/client_golang v1.23.2
 	github.com/stretchr/testify v1.9.0
 	go.uber.org/zap v1.27.0
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.49.0
@@ -1098,7 +1122,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:generate go run github.com/vektra/mockery/v2@v2.43.2 --name Store --dir . --output ./mocks --outpkg mocks
+//go:generate go run github.com/vektra/mockery/v2@v2.43.2 --name Store --dir . --output ../../../mocks --outpkg mocks
 
 // Store persists RPC request/response payloads.
 type Store interface {
@@ -1386,7 +1410,7 @@ import (
 	"errors"
 	"testing"
 
-	mocks "{{.ModulePath}}/internal/repository/persistence/mocks"
+	mocks "{{.ModulePath}}/mocks"
 	pb "{{.ModulePath}}/pkg"
 	"github.com/stretchr/testify/mock"
 )
@@ -1505,7 +1529,7 @@ import (
 	"errors"
 	"testing"
 
-	mocks "{{.ModulePath}}/internal/repository/persistence/mocks"
+	mocks "{{.ModulePath}}/mocks"
 	pb "{{.ModulePath}}/pkg"
 	"github.com/stretchr/testify/mock"
 )
@@ -1567,6 +1591,31 @@ func (x *{{.}}) Validate() error {
 {{- else}}
 // TODO: add request validators here.
 {{- end}}
+`
+
+const redoclyTemplate = `apis:
+  main:
+    root: ../api/openapi/openapi.yaml
+`
+
+const redocHTMLTemplate = `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>API Docs</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <redoc spec-url="/openapi.yaml"></redoc>
+    <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
+  </body>
+</html>
 `
 
 const projectMakefileTemplate = `BINARY_GATEWAY ?= gateway
@@ -1647,6 +1696,11 @@ type Config struct {
 	Observability string
 	SQLiteDSN   string
 	CORSAllowOrigins string
+	EnableCSRF bool
+	CookieSecure bool
+	CookieSameSite string
+	RequestTimeoutSec int
+	UploadsDir string
 	AuthMode string
 	AuthAPIKey string
 	AuthJWTSecret string
@@ -1672,6 +1726,11 @@ func Load() Config {
 		Observability: getEnv("OBSERVABILITY", "otel"),
 		SQLiteDSN:   getEnv("SQLITE_DSN", "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"),
 		CORSAllowOrigins: getEnv("CORS_ALLOW_ORIGINS", "*"),
+		EnableCSRF: getEnvBool("ENABLE_CSRF", false),
+		CookieSecure: getEnvBool("COOKIE_SECURE", true),
+		CookieSameSite: getEnv("COOKIE_SAME_SITE", "Lax"),
+		RequestTimeoutSec: getEnvInt("REQUEST_TIMEOUT_SEC", 0),
+		UploadsDir: getEnv("UPLOADS_DIR", ""),
 		AuthMode: getEnv("AUTH_MODE", "none"),
 		AuthAPIKey: getEnv("AUTH_API_KEY", ""),
 		AuthJWTSecret: getEnv("AUTH_JWT_SECRET", ""),
@@ -1695,6 +1754,18 @@ func getEnvInt(key string, fallback int) int {
 	if value := os.Getenv(key); value != "" {
 		if parsed, err := strconv.Atoi(value); err == nil {
 			return parsed
+		}
+	}
+	return fallback
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	if value := os.Getenv(key); value != "" {
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "1", "true", "yes", "y":
+			return true
+		case "0", "false", "no", "n":
+			return false
 		}
 	}
 	return fallback
@@ -1758,6 +1829,11 @@ grpc_retry_backoff: "200ms"
 observability: "otel"
 sqlite_dsn: "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 cors_allow_origins: ["*"]
+enable_csrf: false
+cookie_secure: true
+cookie_same_site: "Lax"
+request_timeout_sec: 0
+uploads_dir: ""
 auth_mode: "none"
 auth_api_key: ""
 auth_jwt_secret: ""
@@ -1782,6 +1858,11 @@ OTEL_EXPORTER_OTLP_ENDPOINT=
 OTEL_EXPORTER_OTLP_INSECURE=true
 SQLITE_DSN=file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)
 CORS_ALLOW_ORIGINS=*
+ENABLE_CSRF=false
+COOKIE_SECURE=true
+COOKIE_SAME_SITE=Lax
+REQUEST_TIMEOUT_SEC=0
+UPLOADS_DIR=
 AUTH_MODE={{.AuthMode}}
 AUTH_API_KEY={{.AuthAPIKey}}
 AUTH_JWT_SECRET={{.AuthJWTSecret}}
@@ -2021,7 +2102,6 @@ const gatewayMainTemplate = `package main
 import (
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"{{.ModulePath}}/internal/common/config"
@@ -2049,17 +2129,7 @@ func main() {
 	defer shutdown()
 
 	app := fiber.New()
-	app.Use(
-		middleware.Recover(),
-		middleware.RequestID(),
-		middleware.Logger(),
-		middleware.Auth(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicPaths, ","), strings.Split(cfg.AuthRequiredPaths, ",")),
-		middleware.RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst),
-		middleware.CORS(strings.Split(cfg.CORSAllowOrigins, ",")),
-	)
-	if cfg.ObservabilityEnabled() {
-		app.Use(observability.HTTPMetricsMiddleware())
-	}
+	middleware.RegisterMiddlewares(app, cfg, zap.L())
 	handler, err := httpfiber.New(cfg.GRPCAddr, grpcclient.Options{
 		Timeout:       cfg.GRPCTimeout,
 		RetryAttempts: cfg.GRPCRetryAttempts,
@@ -2271,17 +2341,7 @@ func main() {
 	grpcserver.Register(grpcSrv, deps)
 
 	app := fiber.New()
-	app.Use(
-		middleware.Recover(),
-		middleware.RequestID(),
-		middleware.Logger(),
-		middleware.Auth(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicPaths, ","), strings.Split(cfg.AuthRequiredPaths, ",")),
-		middleware.RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst),
-		middleware.CORS(strings.Split(cfg.CORSAllowOrigins, ",")),
-	)
-	if cfg.ObservabilityEnabled() {
-		app.Use(observability.HTTPMetricsMiddleware())
-	}
+	middleware.RegisterMiddlewares(app, cfg, zap.L())
 	handler, err := httpfiber.New(cfg.GRPCAddr, grpcclient.Options{
 		Timeout:       cfg.GRPCTimeout,
 		RetryAttempts: cfg.GRPCRetryAttempts,
@@ -2378,12 +2438,15 @@ func (h *Handler) Register(app *fiber.App) {
 		}
 		return c.SendString("ready")
 	})
-	app.Get("/openapi.json", func(c fiber.Ctx) error {
+	{{if .OpenAPI}}app.Get("/openapi.json", func(c fiber.Ctx) error {
 		return serveOpenAPI(c, "api/openapi/openapi.json")
 	})
 	app.Get("/openapi.yaml", func(c fiber.Ctx) error {
 		return serveOpenAPI(c, "api/openapi/openapi.yaml")
 	})
+	app.Get("/docs", func(c fiber.Ctx) error {
+		return serveOpenAPI(c, "docs/redoc.html")
+	}){{end}}
 	{{if .HasRPC}}{{range $method := .Methods}}app.Post("{{$method.Route}}", func(c fiber.Ctx) error {
 		ctx := contextWithLogger(c)
 		if requestID := requestIDFromFiber(c); requestID != "" {
@@ -3116,11 +3179,27 @@ const httpMiddlewareTemplate = `package middleware
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
+	"{{.ModulePath}}/internal/common/config"
 	"{{.ModulePath}}/internal/common/logger"
+	"{{.ModulePath}}/internal/common/observability"
+	monitorMiddleware "github.com/gofiber/contrib/v3/monitor"
+	zapMiddleware "github.com/gofiber/contrib/v3/zap"
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/adaptor"
+	"github.com/gofiber/fiber/v3/middleware/compress"
+	"github.com/gofiber/fiber/v3/middleware/cors"
+	"github.com/gofiber/fiber/v3/middleware/csrf"
+	"github.com/gofiber/fiber/v3/middleware/etag"
+	fiberRecover "github.com/gofiber/fiber/v3/middleware/recover"
+	"github.com/gofiber/fiber/v3/middleware/requestid"
+	"github.com/gofiber/fiber/v3/middleware/static"
+	"github.com/gofiber/fiber/v3/middleware/timeout"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
 )
 
@@ -3136,6 +3215,104 @@ func Recover() fiber.Handler {
 			}
 		}()
 		return c.Next()
+	}
+}
+
+// RegisterMiddlewares wires common HTTP middleware in order.
+func RegisterMiddlewares(app *fiber.App, cfg config.Config, zlog *zap.Logger) {
+	app.Use(requestid.New())
+	app.Use(fiberRecover.New())
+	app.Use(RequestID())
+	app.Use(Recover())
+
+	skipStreaming := func(c fiber.Ctx) bool {
+		path := c.Path()
+		if path == "/metrics" || path == "/monitor" {
+			return true
+		}
+		if strings.Contains(path, "/stream") || strings.Contains(path, "/login-stream") || strings.Contains(path, "/storage/upload") {
+			return true
+		}
+		return false
+	}
+
+	app.Use(compress.New(compress.Config{
+		Next: skipStreaming,
+	}))
+	app.Use(etag.New(etag.Config{
+		Next: skipStreaming,
+	}))
+	if zlog != nil {
+		app.Use(zapMiddleware.New(zapMiddleware.Config{
+			Logger: zlog,
+		}))
+	}
+
+	allowedOrigins := splitComma(cfg.CORSAllowOrigins)
+	if len(allowedOrigins) == 0 {
+		allowedOrigins = []string{"*"}
+	}
+	allowCredentials := !slices.Contains(allowedOrigins, "*")
+	app.Use(cors.New(cors.Config{
+		AllowOrigins:     allowedOrigins,
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-API-Key", "X-Support-Session"},
+		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowCredentials: allowCredentials,
+	}))
+	app.Use(Auth(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, splitComma(cfg.AuthPublicPaths), splitComma(cfg.AuthRequiredPaths)))
+	app.Use(RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst))
+
+	if cfg.EnableCSRF {
+		trustedOrigins := allowedOrigins
+		if len(trustedOrigins) == 1 && trustedOrigins[0] == "*" {
+			trustedOrigins = nil
+		}
+		app.Use(csrf.New(csrf.Config{
+			Next: func(c fiber.Ctx) bool {
+				if strings.TrimSpace(c.Get("Authorization")) != "" {
+					return true
+				}
+				if strings.TrimSpace(c.Get("X-API-Key")) != "" {
+					return true
+				}
+				if strings.TrimSpace(c.Query("access_token")) != "" {
+					return true
+				}
+				if strings.Contains(c.Path(), "/stream") || strings.Contains(c.Path(), "/login-stream") {
+					return true
+				}
+				return false
+			},
+			CookieSecure:   cfg.CookieSecure,
+			CookieSameSite: cfg.CookieSameSite,
+			CookieHTTPOnly: true,
+			TrustedOrigins: trustedOrigins,
+		}))
+	}
+
+	uploadsDir := cfg.UploadsDir
+	if uploadsDir == "" {
+		uploadsDir = filepath.Join("data", "uploads")
+	}
+	app.Use("/uploads", static.New(uploadsDir))
+
+	if cfg.ObservabilityEnabled() {
+		app.Use(OpenTelemetry())
+	}
+	app.Use(RequestLogger(zlog))
+	app.Use(ResponseEnvelope())
+	app.Use(Prometheus())
+
+	app.Get("/metrics", adaptor.HTTPHandler(promhttp.Handler()))
+	app.Get("/monitor", monitorMiddleware.New())
+
+	if cfg.RequestTimeoutSec > 0 {
+		app.Use(timeout.New(func(c fiber.Ctx) error {
+			return c.Next()
+		}, timeout.Config{
+			Timeout: time.Duration(cfg.RequestTimeoutSec) * time.Second,
+			Next:    skipStreaming,
+		}))
 	}
 }
 
@@ -3176,6 +3353,46 @@ func Logger() fiber.Handler {
 		)
 		return err
 	}
+}
+
+// RequestLogger logs HTTP requests using the provided logger.
+func RequestLogger(zlog *zap.Logger) fiber.Handler {
+	if zlog == nil {
+		return Logger()
+	}
+	return func(c fiber.Ctx) error {
+		start := time.Now()
+		err := c.Next()
+		requestID := requestIDFromLocals(c)
+		status := c.Response().StatusCode()
+		zlog.Info("http request",
+			zap.String("http.method", c.Method()),
+			zap.String("http.path", c.Path()),
+			zap.Int("http.status_code", status),
+			zap.Int64("http.duration_ms", time.Since(start).Milliseconds()),
+			zap.String("request_id", requestID),
+		)
+		return err
+	}
+}
+
+// ResponseEnvelope is a placeholder for response shaping.
+func ResponseEnvelope() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		return c.Next()
+	}
+}
+
+// Prometheus is a placeholder for metrics middleware.
+func Prometheus() fiber.Handler {
+	return func(c fiber.Ctx) error {
+		return c.Next()
+	}
+}
+
+// OpenTelemetry wires the otel middleware when enabled by caller.
+func OpenTelemetry() fiber.Handler {
+	return observability.HTTPMetricsMiddleware()
 }
 
 // CORS applies a minimal CORS policy.
@@ -3346,6 +3563,17 @@ func requestLogger(c fiber.Ctx) *zap.Logger {
 		}
 	}
 	return zap.L()
+}
+
+func splitComma(input string) []string {
+	var out []string
+	for _, item := range strings.Split(input, ",") {
+		value := strings.TrimSpace(item)
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
 }
 `
 

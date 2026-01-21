@@ -12,6 +12,11 @@ grpc_retry_backoff: "200ms"
 observability: "otel"
 sqlite_dsn: "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 cors_allow_origins: ["*"]
+enable_csrf: false
+cookie_secure: true
+cookie_same_site: "Lax"
+request_timeout_sec: 0
+uploads_dir: ""
 auth_mode: "none"
 auth_api_key: ""
 auth_jwt_secret: ""

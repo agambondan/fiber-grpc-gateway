@@ -60,6 +60,9 @@ func (h *Handler) Register(app *fiber.App) {
 	app.Get("/openapi.yaml", func(c fiber.Ctx) error {
 		return serveOpenAPI(c, "api/openapi/openapi.yaml")
 	})
+	app.Get("/docs", func(c fiber.Ctx) error {
+		return serveOpenAPI(c, "docs/redoc.html")
+	})
 	app.Post("/v1/calculatorservice/calculate", func(c fiber.Ctx) error {
 		ctx := contextWithLogger(c)
 		if requestID := requestIDFromFiber(c); requestID != "" {
