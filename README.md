@@ -1,6 +1,6 @@
 # fiber-grpc-gateway generator
 
-CLI generator that scaffolds a Fiber HTTP gateway + gRPC server project from proto files.
+CLI generator that scaffolds a Fiber HTTP gateway + gRPC server project from proto files (or a sample proto when none is provided).
 
 ## Install
 
@@ -11,27 +11,27 @@ go install github.com/agambondan/fiber-grpc-gateway/cmd/fgwgen@latest
 ## Usage
 
 ```bash
-fgwgen --proto api/proto/service.proto --out ./generated --arch hexagonal
+fgwgen --proto api/proto/service.proto --out ./my-service --arch hexagonal
 ```
 
 Module path defaults to `go_package` when available, or `example.com/<package>` when not.
 
-Generate with a sample proto:
+Generate a skeleton with a sample proto (or omit `--proto` to do the same):
 
 ```bash
-fgwgen --sample --out ./generated --arch hexagonal
+fgwgen --sample --out ./my-service --arch hexagonal
 ```
 
 Customize gateway route prefix:
 
 ```bash
-fgwgen --proto api/proto/service.proto --out ./generated --route-prefix /v2
+fgwgen --proto api/proto/service.proto --out ./my-service --route-prefix /v2
 ```
 
 Route override from YAML/JSON/TOML:
 
 ```bash
-fgwgen --proto api/proto/service.proto --out ./generated --route-config routes.yaml
+fgwgen --proto api/proto/service.proto --out ./my-service --route-config routes.yaml
 ```
 
 ## Combined Mode

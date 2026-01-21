@@ -5,6 +5,6 @@ ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 cd "$ROOT_DIR"
 
-go run ./cmd/fgwgen --proto ./example/clean/proto/calculator.proto --out ./example/clean/generated --arch clean --route-prefix /v1 --openapi --force
+go run ./cmd/fgwgen --proto ./example/clean/api/proto/calculator.proto --out ./example/clean --arch clean --route-prefix /v1 --openapi --force
 
-echo "Generated project at ./example/clean/generated"
+echo "Generated project at ./example/clean"

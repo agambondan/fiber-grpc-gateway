@@ -35,6 +35,7 @@ func main() {
 		authRequiredMethods string
 		rateLimitRPS        float64
 		rateLimitBurst      int
+		rateLimitKeyOrder   string
 		k8s                 bool
 		k8sCombined         bool
 		docker              bool
@@ -69,6 +70,7 @@ func main() {
 	flag.StringVar(&authRequiredMethods, "auth-required-methods", "", "Comma-separated required gRPC full methods (overrides public list)")
 	flag.Float64Var(&rateLimitRPS, "rate-limit-rps", 0, "Rate limit requests per second")
 	flag.IntVar(&rateLimitBurst, "rate-limit-burst", 0, "Rate limit burst size")
+	flag.StringVar(&rateLimitKeyOrder, "rate-limit-key-order", "x-api-key,authorization,ip", "Rate limit key order (comma-separated)")
 	flag.BoolVar(&k8s, "k8s", true, "Generate Kubernetes manifests")
 	flag.BoolVar(&k8sCombined, "k8s-combined", false, "Generate combined gateway+server deployment")
 	flag.BoolVar(&docker, "docker", true, "Generate Dockerfiles")
@@ -104,6 +106,7 @@ func main() {
 			authRequiredMethods: authRequiredMethods,
 			rateLimitRPS:        rateLimitRPS,
 			rateLimitBurst:      rateLimitBurst,
+			rateLimitKeyOrder:   rateLimitKeyOrder,
 			k8s:                 k8s,
 			k8sCombined:         k8sCombined,
 			docker:              docker,
@@ -132,9 +135,8 @@ func main() {
 		return
 	}
 
-	if protoArg == "" && protoDir == "" && !sample {
-		fmt.Fprintln(os.Stderr, "--proto or --proto-dir is required")
-		os.Exit(2)
+	if strings.TrimSpace(protoArg) == "" && strings.TrimSpace(protoDir) == "" {
+		sample = true
 	}
 
 	protoFiles := splitCommaList(protoArg)
@@ -167,6 +169,7 @@ func main() {
 		ServicePrefix:       servicePrefix.ToMap(),
 		RateLimitRPS:        rateLimitRPS,
 		RateLimitBurst:      rateLimitBurst,
+		RateLimitKeyOrder:   rateLimitKeyOrder,
 		Force:               force,
 		BinaryName:          binName,
 		Sample:              sample,
@@ -215,6 +218,7 @@ type defaultConfig struct {
 	authRequiredMethods string
 	rateLimitRPS        float64
 	rateLimitBurst      int
+	rateLimitKeyOrder   string
 	k8s                 bool
 	k8sCombined         bool
 	docker              bool
@@ -232,31 +236,25 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 
 	fmt.Println("Interactive mode (required/optional prompts):")
 
-	useSample, err := promptBool(reader, "Use sample proto? [optional] (y/N): ", false)
+	useSample, err := promptBool(reader, "Use sample proto? [optional] (y/N) (auto-enabled if no proto provided): ", false)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
 
 	var protoFiles []string
 	if !useSample {
-		for {
-			value, err := promptString(reader, "Proto files (comma-separated) [required] (tip: use proto-dir to scan folder): ", "")
-			if err != nil {
-				return generator.Config{}, false, err
-			}
-			protoFiles = splitCommaList(value)
-			if len(protoFiles) > 0 {
-				break
-			}
-			protoDir, err := promptString(reader, "Proto dir to scan [optional] (scans recursively): ", def.protoDir)
-			if err != nil {
-				return generator.Config{}, false, err
-			}
-			if protoDir != "" {
-				def.protoDir = protoDir
-				break
-			}
-			fmt.Println("Proto files or proto dir are required unless using sample.")
+		value, err := promptString(reader, "Proto files (comma-separated) [optional] (leave empty to scaffold with sample): ", "")
+		if err != nil {
+			return generator.Config{}, false, err
+		}
+		protoFiles = splitCommaList(value)
+		protoDir, err := promptString(reader, "Proto dir to scan [optional] (scans recursively): ", def.protoDir)
+		if err != nil {
+			return generator.Config{}, false, err
+		}
+		def.protoDir = protoDir
+		if len(protoFiles) == 0 && strings.TrimSpace(def.protoDir) == "" {
+			useSample = true
 		}
 	}
 
@@ -273,7 +271,7 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 		return generator.Config{}, false, err
 	}
 	protoDir := def.protoDir
-	if protoDir == "" {
+	if !useSample && protoDir == "" {
 		protoDir, err = promptString(reader, "Proto dir to scan [optional] ("+def.protoDir+") (scan recursively): ", def.protoDir)
 		if err != nil {
 			return generator.Config{}, false, err
@@ -332,6 +330,10 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 		return generator.Config{}, false, err
 	}
 	rateLimitBurst, err := promptInt(reader, "Rate limit burst [optional] ("+fmt.Sprintf("%d", def.rateLimitBurst)+") (0 disables): ", def.rateLimitBurst)
+	if err != nil {
+		return generator.Config{}, false, err
+	}
+	rateLimitKeyOrder, err := promptString(reader, "Rate limit key order [optional] ("+def.rateLimitKeyOrder+") (comma-separated): ", def.rateLimitKeyOrder)
 	if err != nil {
 		return generator.Config{}, false, err
 	}
@@ -413,6 +415,7 @@ func promptConfig(def defaultConfig) (generator.Config, bool, error) {
 		ServicePrefix:       servicePrefix,
 		RateLimitRPS:        rateLimitRPS,
 		RateLimitBurst:      rateLimitBurst,
+		RateLimitKeyOrder:   rateLimitKeyOrder,
 		Force:               force,
 		BinaryName:          binName,
 		Sample:              useSample,
@@ -521,6 +524,9 @@ func confirmSummary(reader *bufio.Reader, cfg generator.Config) error {
 	}
 	if cfg.AuthRequiredMethods != "" {
 		fmt.Printf("- auth-required-methods: %s\n", cfg.AuthRequiredMethods)
+	}
+	if cfg.RateLimitKeyOrder != "" {
+		fmt.Printf("- rate-limit-key-order: %s\n", cfg.RateLimitKeyOrder)
 	}
 	fmt.Printf("- k8s: %v\n", cfg.K8s)
 	fmt.Printf("- k8s-combined: %v\n", cfg.K8sCombined)

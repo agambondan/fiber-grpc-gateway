@@ -2,7 +2,6 @@ package generator
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -43,6 +42,7 @@ type Config struct {
 	ServicePrefix       map[string]string
 	RateLimitRPS        float64
 	RateLimitBurst      int
+	RateLimitKeyOrder   string
 	Force               bool
 	BinaryName          string
 	Sample              bool
@@ -229,9 +229,7 @@ func Plan(cfg Config) ([]string, error) {
 
 func prepareConfig(cfg Config) (Config, ProtoMeta, error) {
 	if len(cfg.ProtoFiles) == 0 && strings.TrimSpace(cfg.ProtoDir) == "" {
-		if !cfg.Sample {
-			return Config{}, ProtoMeta{}, errors.New("no proto files provided")
-		}
+		cfg.Sample = true
 	}
 
 	arch := strings.ToLower(cfg.Arch)
@@ -304,6 +302,9 @@ func prepareConfig(cfg Config) (Config, ProtoMeta, error) {
 
 	if strings.TrimSpace(cfg.AuthPublicPaths) == "" {
 		cfg.AuthPublicPaths = "/healthz,/readyz,/openapi.json,/openapi.yaml"
+	}
+	if strings.TrimSpace(cfg.RateLimitKeyOrder) == "" {
+		cfg.RateLimitKeyOrder = "x-api-key,authorization,ip"
 	}
 
 	return cfg, meta, nil

@@ -6,9 +6,9 @@ generate-clean:
 
 	cd "$ROOT_DIR"
 
-	go run ./cmd/fgwgen --proto ./example/hexagonal/proto/calculator.proto --out ./example/hexagonal --arch hexagonal --route-prefix /v1 --force
+	go run ./cmd/fgwgen --proto ./example/clean/api/proto/calculator.proto --out ./example/clean --arch clean --route-prefix /v1 --force
 
-	echo "Generated project at ./example/hexagonal"
+	echo "Generated project at ./example/clean"
 
 generate-hexagonal:
 	#!/usr/bin/env bash
@@ -18,6 +18,6 @@ generate-hexagonal:
 
 	cd "$ROOT_DIR"
 
-	go run ./cmd/fgwgen --proto ./example/clean/proto/calculator.proto --out ./example/clean --arch clean --route-prefix /v1 --force
+	go run ./cmd/fgwgen --proto ./example/hexagonal/api/proto/calculator.proto --out ./example/hexagonal --arch hexagonal --route-prefix /v1 --force
 
-	echo "Generated project at ./example/clean"
+	echo "Generated project at ./example/hexagonal"

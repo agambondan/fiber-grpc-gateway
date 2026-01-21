@@ -70,7 +70,7 @@ The generator produces a repository that includes:
 
 ### Generation Inputs
 
-- **Proto is the only required input.**
+- **Proto is optional;** if not provided, the generator creates `api/proto/sample.proto` as a starter.
 - The output is a full project folder structure based on the selected architecture and flags.
 
 ---

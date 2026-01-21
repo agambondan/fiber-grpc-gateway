@@ -211,6 +211,7 @@ func writeExampleEnv(cfg Config) error {
 		AuthRequiredMethods string
 		RateLimitRPS        float64
 		RateLimitBurst      int
+		RateLimitKeyOrder   string
 	}{
 		AuthMode:            cfg.Auth,
 		AuthAPIKey:          "",
@@ -221,6 +222,7 @@ func writeExampleEnv(cfg Config) error {
 		AuthRequiredMethods: cfg.AuthRequiredMethods,
 		RateLimitRPS:        cfg.RateLimitRPS,
 		RateLimitBurst:      cfg.RateLimitBurst,
+		RateLimitKeyOrder:   cfg.RateLimitKeyOrder,
 	}
 	return writeTemplate(path, exampleEnvTemplate, data)
 }
@@ -1085,6 +1087,7 @@ require (
 	github.com/prometheus/client_golang v1.23.2
 	github.com/stretchr/testify v1.9.0
 	go.uber.org/zap v1.27.0
+	gopkg.in/yaml.v3 v3.0.1
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.49.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.24.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.24.0
@@ -1681,6 +1684,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Config holds runtime configuration values.
@@ -1706,6 +1711,7 @@ type Config struct {
 	AuthJWTSecret string
 	RateLimitRPS float64
 	RateLimitBurst int
+	RateLimitKeyOrder string
 	AuthPublicPaths string
 	AuthRequiredPaths string
 	AuthPublicMethods string
@@ -1714,7 +1720,7 @@ type Config struct {
 
 // Load returns default configuration values.
 func Load() Config {
-	return Config{
+	cfg := Config{
 		GatewayAddr: getEnv("GATEWAY_ADDR", ":8080"),
 		GRPCAddr:    getEnv("GRPC_ADDR", ":50051"),
 		LogLevel:    getEnv("LOG_LEVEL", "info"),
@@ -1736,11 +1742,18 @@ func Load() Config {
 		AuthJWTSecret: getEnv("AUTH_JWT_SECRET", ""),
 		RateLimitRPS: getEnvFloat("RATE_LIMIT_RPS", 0),
 		RateLimitBurst: getEnvInt("RATE_LIMIT_BURST", 0),
+		RateLimitKeyOrder: getEnv("RATE_LIMIT_KEY_ORDER", "x-api-key,authorization,ip"),
 		AuthPublicPaths: getEnv("AUTH_PUBLIC_PATHS", "/healthz,/readyz,/openapi.json,/openapi.yaml"),
 		AuthRequiredPaths: getEnv("AUTH_REQUIRED_PATHS", ""),
 		AuthPublicMethods: getEnv("AUTH_PUBLIC_METHODS", ""),
 		AuthRequiredMethods: getEnv("AUTH_REQUIRED_METHODS", ""),
 	}
+	if path := strings.TrimSpace(getEnv("CONFIG_FILE", "")); path != "" {
+		if loaded, err := loadFromFile(path); err == nil {
+			cfg = mergeConfig(cfg, loaded)
+		}
+	}
+	return cfg
 }
 
 func getEnv(key, fallback string) string {
@@ -1778,6 +1791,216 @@ func getEnvDuration(key string, fallback time.Duration) time.Duration {
 		}
 	}
 	return fallback
+}
+
+func loadFromFile(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	var fc map[string]any
+	if err := yaml.Unmarshal(data, &fc); err != nil {
+		return Config{}, err
+	}
+	cfg := Config{
+		GatewayAddr: getMapString(fc, "gateway_addr"),
+		GRPCAddr:    getMapString(fc, "grpc_addr"),
+		LogLevel:    getMapString(fc, "log_level"),
+		AppName:     getMapString(fc, "app_name"),
+		AppVersion:  getMapString(fc, "app_version"),
+		Observability: getMapString(fc, "observability"),
+		SQLiteDSN:   getMapString(fc, "sqlite_dsn"),
+		CORSAllowOrigins: strings.Join(getMapStringSlice(fc, "cors_allow_origins"), ","),
+		CookieSameSite: getMapString(fc, "cookie_same_site"),
+		RequestTimeoutSec: getMapInt(fc, "request_timeout_sec"),
+		UploadsDir: getMapString(fc, "uploads_dir"),
+		AuthMode: getMapString(fc, "auth_mode"),
+		AuthAPIKey: getMapString(fc, "auth_api_key"),
+		AuthJWTSecret: getMapString(fc, "auth_jwt_secret"),
+		RateLimitRPS: getMapFloat(fc, "rate_limit_rps"),
+		RateLimitBurst: getMapInt(fc, "rate_limit_burst"),
+		RateLimitKeyOrder: getMapString(fc, "rate_limit_key_order"),
+		AuthPublicPaths: strings.Join(getMapStringSlice(fc, "auth_public_paths"), ","),
+		AuthRequiredPaths: strings.Join(getMapStringSlice(fc, "auth_required_paths"), ","),
+		AuthPublicMethods: strings.Join(getMapStringSlice(fc, "auth_public_methods"), ","),
+		AuthRequiredMethods: strings.Join(getMapStringSlice(fc, "auth_required_methods"), ","),
+	}
+	if value, ok := getMapBool(fc, "enable_csrf"); ok {
+		cfg.EnableCSRF = value
+	}
+	if value, ok := getMapBool(fc, "cookie_secure"); ok {
+		cfg.CookieSecure = value
+	}
+	if value := getMapString(fc, "grpc_timeout"); value != "" {
+		if parsed, err := time.ParseDuration(value); err == nil {
+			cfg.GRPCTimeout = parsed
+		}
+	}
+	if value := getMapString(fc, "grpc_retry_backoff"); value != "" {
+		if parsed, err := time.ParseDuration(value); err == nil {
+			cfg.GRPCRetryBackoff = parsed
+		}
+	}
+	if value := getMapInt(fc, "grpc_retry_attempts"); value != 0 {
+		cfg.GRPCRetryAttempts = value
+	}
+	return cfg, nil
+}
+
+func splitComma(input string) []string {
+	var out []string
+	for _, item := range strings.Split(input, ",") {
+		value := strings.TrimSpace(item)
+		if value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func getMapString(data map[string]any, key string) string {
+	if value, ok := data[key]; ok {
+		if str, ok := value.(string); ok {
+			return str
+		}
+	}
+	return ""
+}
+
+func getMapStringSlice(data map[string]any, key string) []string {
+	value, ok := data[key]
+	if !ok {
+		return nil
+	}
+	switch typed := value.(type) {
+	case []any:
+		out := make([]string, 0, len(typed))
+		for _, item := range typed {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		return splitComma(typed)
+	default:
+		return nil
+	}
+}
+
+func getMapInt(data map[string]any, key string) int {
+	if value, ok := data[key]; ok {
+		switch typed := value.(type) {
+		case int:
+			return typed
+		case int64:
+			return int(typed)
+		case float64:
+			return int(typed)
+		}
+	}
+	return 0
+}
+
+func getMapFloat(data map[string]any, key string) float64 {
+	if value, ok := data[key]; ok {
+		switch typed := value.(type) {
+		case float64:
+			return typed
+		case int:
+			return float64(typed)
+		case int64:
+			return float64(typed)
+		}
+	}
+	return 0
+}
+
+func getMapBool(data map[string]any, key string) (bool, bool) {
+	if value, ok := data[key]; ok {
+		if b, ok := value.(bool); ok {
+			return b, true
+		}
+	}
+	return false, false
+}
+
+func mergeConfig(base Config, override Config) Config {
+	if override.GatewayAddr != "" {
+		base.GatewayAddr = override.GatewayAddr
+	}
+	if override.GRPCAddr != "" {
+		base.GRPCAddr = override.GRPCAddr
+	}
+	if override.LogLevel != "" {
+		base.LogLevel = override.LogLevel
+	}
+	if override.AppName != "" {
+		base.AppName = override.AppName
+	}
+	if override.AppVersion != "" {
+		base.AppVersion = override.AppVersion
+	}
+	if override.GRPCTimeout != 0 {
+		base.GRPCTimeout = override.GRPCTimeout
+	}
+	if override.GRPCRetryAttempts != 0 {
+		base.GRPCRetryAttempts = override.GRPCRetryAttempts
+	}
+	if override.GRPCRetryBackoff != 0 {
+		base.GRPCRetryBackoff = override.GRPCRetryBackoff
+	}
+	if override.Observability != "" {
+		base.Observability = override.Observability
+	}
+	if override.SQLiteDSN != "" {
+		base.SQLiteDSN = override.SQLiteDSN
+	}
+	if override.CORSAllowOrigins != "" {
+		base.CORSAllowOrigins = override.CORSAllowOrigins
+	}
+	base.EnableCSRF = override.EnableCSRF
+	base.CookieSecure = override.CookieSecure
+	if override.CookieSameSite != "" {
+		base.CookieSameSite = override.CookieSameSite
+	}
+	if override.RequestTimeoutSec != 0 {
+		base.RequestTimeoutSec = override.RequestTimeoutSec
+	}
+	if override.UploadsDir != "" {
+		base.UploadsDir = override.UploadsDir
+	}
+	if override.AuthMode != "" {
+		base.AuthMode = override.AuthMode
+	}
+	if override.AuthAPIKey != "" {
+		base.AuthAPIKey = override.AuthAPIKey
+	}
+	if override.AuthJWTSecret != "" {
+		base.AuthJWTSecret = override.AuthJWTSecret
+	}
+	if override.RateLimitRPS != 0 {
+		base.RateLimitRPS = override.RateLimitRPS
+	}
+	if override.RateLimitBurst != 0 {
+		base.RateLimitBurst = override.RateLimitBurst
+	}
+	if override.RateLimitKeyOrder != "" {
+		base.RateLimitKeyOrder = override.RateLimitKeyOrder
+	}
+	if override.AuthPublicPaths != "" {
+		base.AuthPublicPaths = override.AuthPublicPaths
+	}
+	if override.AuthRequiredPaths != "" {
+		base.AuthRequiredPaths = override.AuthRequiredPaths
+	}
+	if override.AuthPublicMethods != "" {
+		base.AuthPublicMethods = override.AuthPublicMethods
+	}
+	if override.AuthRequiredMethods != "" {
+		base.AuthRequiredMethods = override.AuthRequiredMethods
+	}
+	return base
 }
 
 // Validate ensures required config is consistent.
@@ -1839,6 +2062,7 @@ auth_api_key: ""
 auth_jwt_secret: ""
 rate_limit_rps: 0
 rate_limit_burst: 0
+rate_limit_key_order: "x-api-key,authorization,ip"
 auth_public_paths: ["/healthz", "/readyz", "/openapi.json", "/openapi.yaml"]
 auth_required_paths: []
 auth_public_methods: []
@@ -1856,6 +2080,7 @@ GRPC_RETRY_BACKOFF=200ms
 OBSERVABILITY=otel
 OTEL_EXPORTER_OTLP_ENDPOINT=
 OTEL_EXPORTER_OTLP_INSECURE=true
+CONFIG_FILE=
 SQLITE_DSN=file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)
 CORS_ALLOW_ORIGINS=*
 ENABLE_CSRF=false
@@ -1868,6 +2093,7 @@ AUTH_API_KEY={{.AuthAPIKey}}
 AUTH_JWT_SECRET={{.AuthJWTSecret}}
 RATE_LIMIT_RPS={{.RateLimitRPS}}
 RATE_LIMIT_BURST={{.RateLimitBurst}}
+RATE_LIMIT_KEY_ORDER={{.RateLimitKeyOrder}}
 AUTH_PUBLIC_PATHS={{.AuthPublicPaths}}
 AUTH_REQUIRED_PATHS={{.AuthRequiredPaths}}
 AUTH_PUBLIC_METHODS={{.AuthPublicMethods}}
@@ -2209,14 +2435,16 @@ func main() {
 		zap.L().Fatal("failed to listen", zap.Error(err))
 	}
 
-	srv := grpc.NewServer(grpc.ChainUnaryInterceptor(
-		middleware.UnaryServerRequestIDInterceptor(),
-		middleware.UnaryServerLoggerInterceptor(),
-		middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
-		middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst),
-		observability.UnaryServerInterceptor(),
-		observability.UnaryServerMetricsInterceptor(),
-	))
+srv := grpc.NewServer(
+    grpc.StatsHandler(observability.ServerStatsHandler()),
+    grpc.ChainUnaryInterceptor(
+        middleware.UnaryServerRequestIDInterceptor(),
+        middleware.UnaryServerLoggerInterceptor(),
+        middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
+        middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
+        observability.UnaryServerMetricsInterceptor(),
+    ),
+)
 	healthpb.RegisterHealthServer(srv, health.NewServer())
 	{{- if .HasRPC}}
 	var store persistence.Store
@@ -2309,14 +2537,16 @@ func main() {
 		zap.L().Fatal("failed to listen", zap.Error(err))
 	}
 
-	grpcSrv := grpc.NewServer(grpc.ChainUnaryInterceptor(
-		middleware.UnaryServerRequestIDInterceptor(),
-		middleware.UnaryServerLoggerInterceptor(),
-		middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
-		middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst),
-		observability.UnaryServerInterceptor(),
-		observability.UnaryServerMetricsInterceptor(),
-	))
+grpcSrv := grpc.NewServer(
+    grpc.StatsHandler(observability.ServerStatsHandler()),
+    grpc.ChainUnaryInterceptor(
+        middleware.UnaryServerRequestIDInterceptor(),
+        middleware.UnaryServerLoggerInterceptor(),
+        middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
+        middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
+        observability.UnaryServerMetricsInterceptor(),
+    ),
+)
 	healthpb.RegisterHealthServer(grpcSrv, health.NewServer())
 	{{- if .HasRPC}}
 	var store persistence.Store
@@ -2461,6 +2691,12 @@ func (h *Handler) Register(app *fiber.App) {
 		if traceparent := c.Get("traceparent"); traceparent != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", traceparent)
 		}
+		if tracestate := c.Get("tracestate"); tracestate != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "tracestate", tracestate)
+		}
+		if baggage := c.Get("baggage"); baggage != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "baggage", baggage)
+		}
 		req := &pb.{{$method.RequestType}}{}
 		if body := c.Body(); len(body) > 0 {
 			if err := protojson.Unmarshal(body, req); err != nil {
@@ -2488,6 +2724,12 @@ func (h *Handler) Register(app *fiber.App) {
 		}
 		if traceparent := c.Get("traceparent"); traceparent != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "traceparent", traceparent)
+		}
+		if tracestate := c.Get("tracestate"); tracestate != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "tracestate", tracestate)
+		}
+		if baggage := c.Get("baggage"); baggage != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "baggage", baggage)
 		}
 		response, err := h.client.Ping(ctx)
 		if err != nil {
@@ -2742,10 +2984,10 @@ func New(addr string, opts Options) (*Client, error) {
 	conn, err := grpc.NewClient(
 		addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(observability.ClientStatsHandler()),
 		grpc.WithChainUnaryInterceptor(
 			clientUnaryTimeout(opts.Timeout),
 			clientUnaryLogger(),
-			observability.UnaryClientInterceptor(),
 			observability.UnaryClientMetricsInterceptor(),
 		),
 	)
@@ -2770,8 +3012,11 @@ func (c *Client) Close() error {
 
 // HealthCheck checks gRPC health status.
 func (c *Client) HealthCheck(ctx context.Context) error {
-	client := grpc_health_v1.NewHealthClient(c.conn)
-	_, err := client.Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+	_, err := withRetry(ctx, c.opts.RetryAttempts, c.opts.RetryBackoff, func(ctx context.Context) (struct{}, error) {
+		client := grpc_health_v1.NewHealthClient(c.conn)
+		_, err := client.Check(ctx, &grpc_health_v1.HealthCheckRequest{})
+		return struct{}{}, err
+	})
 	return err
 }
 
@@ -3179,7 +3424,6 @@ const httpMiddlewareTemplate = `package middleware
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -3197,7 +3441,6 @@ import (
 	"github.com/gofiber/fiber/v3/middleware/etag"
 	fiberRecover "github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/gofiber/fiber/v3/middleware/requestid"
-	"github.com/gofiber/fiber/v3/middleware/static"
 	"github.com/gofiber/fiber/v3/middleware/timeout"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.uber.org/zap"
@@ -3220,9 +3463,13 @@ func Recover() fiber.Handler {
 
 // RegisterMiddlewares wires common HTTP middleware in order.
 func RegisterMiddlewares(app *fiber.App, cfg config.Config, zlog *zap.Logger) {
+	// Ensure request ID exists.
 	app.Use(requestid.New())
+	// Fiber recover (panic safety).
 	app.Use(fiberRecover.New())
+	// Attach request-scoped logger + request ID.
 	app.Use(RequestID())
+	// JSON error recovery with logging.
 	app.Use(Recover())
 
 	skipStreaming := func(c fiber.Ctx) bool {
@@ -3236,13 +3483,16 @@ func RegisterMiddlewares(app *fiber.App, cfg config.Config, zlog *zap.Logger) {
 		return false
 	}
 
+	// Response compression (skip streaming endpoints).
 	app.Use(compress.New(compress.Config{
 		Next: skipStreaming,
 	}))
+	// ETag for caching (skip streaming endpoints).
 	app.Use(etag.New(etag.Config{
 		Next: skipStreaming,
 	}))
 	if zlog != nil {
+		// Zap HTTP logging (Fiber contrib).
 		app.Use(zapMiddleware.New(zapMiddleware.Config{
 			Logger: zlog,
 		}))
@@ -3253,20 +3503,24 @@ func RegisterMiddlewares(app *fiber.App, cfg config.Config, zlog *zap.Logger) {
 		allowedOrigins = []string{"*"}
 	}
 	allowCredentials := !slices.Contains(allowedOrigins, "*")
+	// CORS policy (from config).
 	app.Use(cors.New(cors.Config{
 		AllowOrigins:     allowedOrigins,
-		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-API-Key", "X-Support-Session"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-API-Key", "X-Support-Session", "Traceparent", "Tracestate", "Baggage"},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowCredentials: allowCredentials,
 	}))
+	// Auth guard.
 	app.Use(Auth(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, splitComma(cfg.AuthPublicPaths), splitComma(cfg.AuthRequiredPaths)))
-	app.Use(RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst))
+	// Rate limiting.
+	app.Use(RateLimit(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder))
 
 	if cfg.EnableCSRF {
 		trustedOrigins := allowedOrigins
 		if len(trustedOrigins) == 1 && trustedOrigins[0] == "*" {
 			trustedOrigins = nil
 		}
+		// CSRF protection for browser flows.
 		app.Use(csrf.New(csrf.Config{
 			Next: func(c fiber.Ctx) bool {
 				if strings.TrimSpace(c.Get("Authorization")) != "" {
@@ -3290,23 +3544,24 @@ func RegisterMiddlewares(app *fiber.App, cfg config.Config, zlog *zap.Logger) {
 		}))
 	}
 
-	uploadsDir := cfg.UploadsDir
-	if uploadsDir == "" {
-		uploadsDir = filepath.Join("data", "uploads")
-	}
-	app.Use("/uploads", static.New(uploadsDir))
-
 	if cfg.ObservabilityEnabled() {
+		// OpenTelemetry metrics/tracing middleware when enabled.
 		app.Use(OpenTelemetry())
 	}
+	// Request logging with zap.
 	app.Use(RequestLogger(zlog))
+	// Response envelope stub for consistent responses.
 	app.Use(ResponseEnvelope())
+	// Prometheus metrics stub.
 	app.Use(Prometheus())
 
+	// Prometheus scrape endpoint.
 	app.Get("/metrics", adaptor.HTTPHandler(promhttp.Handler()))
+	// Fiber monitor endpoint.
 	app.Get("/monitor", monitorMiddleware.New())
 
 	if cfg.RequestTimeoutSec > 0 {
+		// Timeout guard for non-streaming routes.
 		app.Use(timeout.New(func(c fiber.Ctx) error {
 			return c.Next()
 		}, timeout.Config{
@@ -3413,7 +3668,7 @@ func CORS(allowedOrigins []string) fiber.Handler {
 				c.Set("Vary", "Origin")
 			}
 			c.Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
-			c.Set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Request-Id,Traceparent")
+			c.Set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-Request-Id,Traceparent,Tracestate,Baggage")
 			c.Set("Access-Control-Allow-Credentials", "true")
 		}
 		if c.Method() == fiber.MethodOptions {
@@ -3424,7 +3679,7 @@ func CORS(allowedOrigins []string) fiber.Handler {
 }
 
 // RateLimit limits incoming HTTP requests.
-func RateLimit(rps float64, burst int) fiber.Handler {
+func RateLimit(rps float64, burst int, keyOrder string) fiber.Handler {
 	limiter := newKeyedLimiter(rps, burst)
 	if limiter == nil {
 		return func(c fiber.Ctx) error {
@@ -3432,7 +3687,7 @@ func RateLimit(rps float64, burst int) fiber.Handler {
 		}
 	}
 	return func(c fiber.Ctx) error {
-		key := rateLimitKey(c)
+		key := rateLimitKey(c, keyOrder)
 		if !limiter.allow(key) {
 			return c.Status(fiber.StatusTooManyRequests).JSON(fiber.Map{
 				"error": "rate limit exceeded",
@@ -3537,12 +3792,24 @@ func requiresAuthPath(public []string, required []string, current string) bool {
 	return !isPublicPath(public, current)
 }
 
-func rateLimitKey(c fiber.Ctx) string {
-	if apiKey := c.Get("x-api-key"); apiKey != "" {
-		return "apikey:" + apiKey
+func rateLimitKey(c fiber.Ctx, order string) string {
+	keys := splitComma(order)
+	if len(keys) == 0 {
+		keys = []string{"x-api-key", "authorization", "ip"}
 	}
-	if auth := c.Get("authorization"); auth != "" {
-		return "auth:" + auth
+	for _, key := range keys {
+		switch strings.ToLower(key) {
+		case "x-api-key", "api-key", "apikey":
+			if apiKey := c.Get("x-api-key"); apiKey != "" {
+				return "apikey:" + apiKey
+			}
+		case "authorization", "auth":
+			if auth := c.Get("authorization"); auth != "" {
+				return "auth:" + auth
+			}
+		case "ip":
+			return "ip:" + c.IP()
+		}
 	}
 	return "ip:" + c.IP()
 }
@@ -3676,7 +3943,7 @@ func UnaryServerAuthInterceptor(mode, apiKey, jwtSecret string, publicMethods []
 }
 
 // UnaryServerRateLimitInterceptor limits gRPC requests.
-func UnaryServerRateLimitInterceptor(rps float64, burst int) grpc.UnaryServerInterceptor {
+func UnaryServerRateLimitInterceptor(rps float64, burst int, keyOrder string) grpc.UnaryServerInterceptor {
 	limiter := newKeyedLimiter(rps, burst)
 	if limiter == nil {
 		return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
@@ -3684,7 +3951,7 @@ func UnaryServerRateLimitInterceptor(rps float64, burst int) grpc.UnaryServerInt
 		}
 	}
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if !limiter.allow(rateLimitKeyFromContext(ctx)) {
+		if !limiter.allow(rateLimitKeyFromContext(ctx, keyOrder)) {
 			return nil, status.Error(codes.ResourceExhausted, "rate limit exceeded")
 		}
 		return handler(ctx, req)
@@ -3729,12 +3996,24 @@ func requiresAuthMethod(public []string, required []string, current string) bool
 	return !isPublicMethod(public, current)
 }
 
-func rateLimitKeyFromContext(ctx context.Context) string {
-	if apiKey := getMetadataValue(ctx, "x-api-key"); apiKey != "" {
-		return "apikey:" + apiKey
+func rateLimitKeyFromContext(ctx context.Context, order string) string {
+	keys := splitComma(order)
+	if len(keys) == 0 {
+		keys = []string{"x-api-key", "authorization", "global"}
 	}
-	if auth := getMetadataValue(ctx, "authorization"); auth != "" {
-		return "auth:" + auth
+	for _, key := range keys {
+		switch strings.ToLower(key) {
+		case "x-api-key", "api-key", "apikey":
+			if apiKey := getMetadataValue(ctx, "x-api-key"); apiKey != "" {
+				return "apikey:" + apiKey
+			}
+		case "authorization", "auth":
+			if auth := getMetadataValue(ctx, "authorization"); auth != "" {
+				return "auth:" + auth
+			}
+		case "global":
+			return "global"
+		}
 	}
 	return "global"
 }
@@ -4011,19 +4290,19 @@ func parseBoolEnv(key string, fallback bool) bool {
 const observabilityGRPCTemplate = `package observability
 
 import (
-	"google.golang.org/grpc"
+	"google.golang.org/grpc/stats"
 
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 )
 
-// UnaryClientInterceptor returns an otel gRPC client interceptor.
-func UnaryClientInterceptor() grpc.UnaryClientInterceptor {
-	return otelgrpc.UnaryClientInterceptor()
+// ClientStatsHandler returns an OpenTelemetry stats handler for gRPC clients.
+func ClientStatsHandler() stats.Handler {
+	return otelgrpc.NewClientHandler()
 }
 
-// UnaryServerInterceptor returns an otel gRPC server interceptor.
-func UnaryServerInterceptor() grpc.UnaryServerInterceptor {
-	return otelgrpc.UnaryServerInterceptor()
+// ServerStatsHandler returns an OpenTelemetry stats handler for gRPC servers.
+func ServerStatsHandler() stats.Handler {
+	return otelgrpc.NewServerHandler()
 }
 `
 

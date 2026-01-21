@@ -53,6 +53,8 @@ You can also provide a YAML/JSON/TOML file via ` + "`--route-config`" + ` (keys 
 
 To scan a directory for proto files, use ` + "`--proto-dir`" + ` (recursive). Exclude files with ` + "`--proto-exclude`" + ` and folders with ` + "`--proto-exclude-dirs`" + `.
 
+If no proto files are provided, the generator creates ` + "`api/proto/sample.proto`" + ` as a starter, and you can re-run once your real proto is ready.
+
 Proto-level route prefix can be set with ` + "`option gateway_route_prefix = \"/v2\";`" + ` when ` + "`--route-prefix`" + ` is not explicitly provided.
 
 Per-service prefix is supported via ` + "`--service-prefix`" + ` (e.g. ` + "`--service-prefix AuditService=/audit`" + `).

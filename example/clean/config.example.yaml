@@ -1,0 +1,29 @@
+# Example configuration values for runtime.
+# Copy this file and adjust values as needed.
+
+gateway_addr: ":8080"
+grpc_addr: ":50051"
+log_level: "info"
+app_name: "service"
+app_version: "dev"
+grpc_timeout: "3s"
+grpc_retry_attempts: 2
+grpc_retry_backoff: "200ms"
+observability: "otel"
+sqlite_dsn: "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+cors_allow_origins: ["*"]
+enable_csrf: false
+cookie_secure: true
+cookie_same_site: "Lax"
+request_timeout_sec: 0
+uploads_dir: ""
+auth_mode: "none"
+auth_api_key: ""
+auth_jwt_secret: ""
+rate_limit_rps: 0
+rate_limit_burst: 0
+rate_limit_key_order: "x-api-key,authorization,ip"
+auth_public_paths: ["/healthz", "/readyz", "/openapi.json", "/openapi.yaml"]
+auth_required_paths: []
+auth_public_methods: []
+auth_required_methods: []

@@ -1,50 +1,49 @@
-generated/
-  api/
-    proto/
-      calculator.proto
-    openapi/
-      openapi.json
-      openapi.yaml
-  assets/
-    logo.txt
-  cmd/
-    combined/
-    gateway/
-    server/
-  docs/
-    redoc.html
-    redocly.yaml
-  mocks/
-    store.go
-  internal/
-    common/
-      config/
-      errors/
-      logger/
-      runtime/
-      observability/
-    model/
-    service/
-      ports/
-        inbound/
-        outbound/
-      usecase/
-    repository/
-      grpcclient/
-      persistence/
-    transport/
-      grpcserver/
-      httpfiber/
-      middleware/
-  pkg/
-    validation.go
-  tools/
-  deployments/
-    docker/
-    k8s/
-  README.md
-  Makefile
-  example.env
-  config.example.yaml
-  Jenkinsfile
-  routes.yaml
+api/
+  proto/
+    calculator.proto
+  openapi/
+    openapi.json
+    openapi.yaml
+assets/
+  logo.txt
+cmd/
+  combined/
+  gateway/
+  server/
+docs/
+  redoc.html
+  redocly.yaml
+mocks/
+  store.go
+internal/
+  common/
+    config/
+    errors/
+    logger/
+    runtime/
+    observability/
+  model/
+  service/
+    ports/
+      inbound/
+      outbound/
+    usecase/
+  repository/
+    grpcclient/
+    persistence/
+  transport/
+    grpcserver/
+    httpfiber/
+    middleware/
+pkg/
+  validation.go
+tools/
+deployments/
+  docker/
+  k8s/
+README.md
+Makefile
+example.env
+config.example.yaml
+Jenkinsfile
+routes.yaml
