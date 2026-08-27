@@ -39,10 +39,22 @@ Lint proto:
 make lint-proto
 ` + "```" + `
 
-Run gateway:
+Run API (gateway + gRPC):
 
 ` + "```bash" + `
-make dev-gateway
+make dev
+` + "```" + `
+
+Run gRPC only:
+
+` + "```bash" + `
+make dev-grpc
+` + "```" + `
+
+Run worker:
+
+` + "```bash" + `
+make dev-worker
 ` + "```" + `
 
 Gateway route prefix can be customized using the generator flag ` + "`--route-prefix`" + `.
@@ -63,9 +75,9 @@ Proto-level service prefix can be set with ` + "`option gateway_service_prefix =
 
 Sample route config is generated as ` + "`routes.yaml`" + `.
 
-## Combined Mode
+## Process Modes
 
-Run gateway and gRPC server in the same process:
+Run gateway and gRPC server in the same process (legacy combined entrypoint):
 
 ` + "```bash" + `
 make dev
@@ -99,7 +111,7 @@ Request validation stubs are available in ` + "`pkg/validation.go`" + `. Each re
 
 ## Wiring
 
-Use ` + "`internal/common/runtime/wire.go`" + ` to bootstrap persistence stores and gRPC dependencies without a DI framework.
+Use ` + "`internal/app/container.go`" + ` as composition root. Legacy bootstrap remains in ` + "`internal/common/runtime/wire.go`" + `.
 
 ## Testing
 
@@ -142,9 +154,12 @@ Generated files live in ` + "`api/openapi`" + `. Docs are served at ` + "`/docs`
 
 ## Architecture
 
-- ` + "`internal/service`" + `: business logic and use cases
-- ` + "`internal/transport`" + `: HTTP/gRPC handlers, middleware, health checks
-- ` + "`internal/repository`" + `: persistence and external adapters
+- ` + "`internal/app`" + `: composition root and route registration
+- ` + "`internal/port/<service>`" + `: per-service inbound/outbound contracts
+- ` + "`internal/domain/<service>`" + `: domain boundary placeholders
+- ` + "`internal/worker/<service>`" + `: async processor stubs
+- ` + "`internal/adapter`" + `: inbound/outbound adapter mirrors
+- ` + "`internal/service`" + ` or ` + "`internal/usecase`" + `: business logic (arch dependent)
 
 ## Next Steps
 

@@ -60,6 +60,21 @@ func writeScaffold(cfg Config, meta ProtoMeta) error {
 	if err := writeCombinedMain(cfg, meta); err != nil {
 		return err
 	}
+	if err := writeAPIMain(cfg); err != nil {
+		return err
+	}
+	if err := writeGRPCMain(cfg); err != nil {
+		return err
+	}
+	if err := writeWorkerMain(cfg); err != nil {
+		return err
+	}
+	if err := writeAppContainer(cfg, meta); err != nil {
+		return err
+	}
+	if err := writeAppRoutes(cfg, meta); err != nil {
+		return err
+	}
 	if err := writeGatewayHandler(cfg, meta); err != nil {
 		return err
 	}
@@ -75,6 +90,12 @@ func writeScaffold(cfg Config, meta ProtoMeta) error {
 		return err
 	}
 	if err := writeGRPCServerHandler(cfg, meta); err != nil {
+		return err
+	}
+	if err := writePortByService(cfg, meta); err != nil {
+		return err
+	}
+	if err := writeWorkerByService(cfg, meta); err != nil {
 		return err
 	}
 	if err := writeTools(cfg); err != nil {
@@ -277,6 +298,10 @@ func writeDomainLayers(cfg Config, meta ProtoMeta) error {
 	if err := writeTemplate(persistencePath, repositoryPersistenceTemplate, nil); err != nil {
 		return err
 	}
+	adapterPersistencePath := filepath.Join(cfg.OutDir, "internal", "adapter", "outbound", "persistence", "persistence.go")
+	if err := writeTemplate(adapterPersistencePath, repositoryPersistenceTemplate, nil); err != nil {
+		return err
+	}
 	if err := writePersistenceMocks(cfg); err != nil {
 		return err
 	}
@@ -285,10 +310,12 @@ func writeDomainLayers(cfg Config, meta ProtoMeta) error {
 	data := struct {
 		ModulePath string
 		HasRPC     bool
+		HasMethods bool
 		Services   []serviceTemplate
 	}{
 		ModulePath: cfg.ModulePath,
 		HasRPC:     len(meta.Services) > 0,
+		HasMethods: meta.PrimaryRPC.Name != "",
 		Services:   services,
 	}
 
@@ -335,6 +362,18 @@ func writeDomainLayers(cfg Config, meta ProtoMeta) error {
 			}
 		}
 		return nil
+	}
+
+	for _, svc := range services {
+		domainPath := filepath.Join(cfg.OutDir, "internal", "domain", fileSlug(svc.Name), "domain.go")
+		domainData := struct {
+			ServiceName string
+		}{
+			ServiceName: svc.Name,
+		}
+		if err := writeTemplate(domainPath, domainServiceTemplate, domainData); err != nil {
+			return err
+		}
 	}
 
 	if err := writeTemplate(filepath.Join(cfg.OutDir, "internal", "service", "ports", "inbound", "usecase.go"), hexServiceInboundTemplate, data); err != nil {
@@ -449,6 +488,86 @@ func writeCombinedMain(cfg Config, meta ProtoMeta) error {
 	return writeTemplate(path, combinedMainTemplate, data)
 }
 
+func writeAPIMain(cfg Config) error {
+	path := filepath.Join(cfg.OutDir, "cmd", "api", "main.go")
+	data := struct {
+		ModulePath string
+	}{
+		ModulePath: cfg.ModulePath,
+	}
+	return writeTemplate(path, apiMainTemplate, data)
+}
+
+func writeGRPCMain(cfg Config) error {
+	path := filepath.Join(cfg.OutDir, "cmd", "grpc", "main.go")
+	data := struct {
+		ModulePath string
+	}{
+		ModulePath: cfg.ModulePath,
+	}
+	return writeTemplate(path, grpcMainTemplate, data)
+}
+
+func writeWorkerMain(cfg Config) error {
+	path := filepath.Join(cfg.OutDir, "cmd", "worker", "main.go")
+	data := struct {
+		ModulePath string
+	}{
+		ModulePath: cfg.ModulePath,
+	}
+	return writeTemplate(path, workerMainTemplate, data)
+}
+
+func writeAppContainer(cfg Config, meta ProtoMeta) error {
+	path := filepath.Join(cfg.OutDir, "internal", "app", "container.go")
+	data := struct {
+		ModulePath   string
+		ServerPkg    string
+		UsecasePkg   string
+		UsecaseAlias string
+		HandlerPkg   string
+		Services     []serviceConstructor
+		HasRPC       bool
+	}{
+		ModulePath:   cfg.ModulePath,
+		ServerPkg:    grpcServerPackage(cfg.Arch),
+		UsecasePkg:   usecasePackage(cfg.Arch),
+		UsecaseAlias: usecaseAlias(cfg.Arch),
+		HandlerPkg:   gatewayHandlerPackage(cfg.Arch),
+		Services:     buildServiceConstructors(meta.Services),
+		HasRPC:       len(meta.Services) > 0,
+	}
+	return writeTemplate(path, appContainerTemplate, data)
+}
+
+func writeAppRoutes(cfg Config, meta ProtoMeta) error {
+	rootPath := filepath.Join(cfg.OutDir, "internal", "app", "routes.go")
+	data := struct {
+		ModulePath string
+		HandlerPkg string
+		Services   []serviceTemplate
+	}{
+		ModulePath: cfg.ModulePath,
+		HandlerPkg: gatewayHandlerPackage(cfg.Arch),
+		Services:   buildServiceTemplates(meta.Services),
+	}
+	if err := writeTemplate(rootPath, appRoutesTemplate, data); err != nil {
+		return err
+	}
+	for _, svc := range data.Services {
+		p := filepath.Join(cfg.OutDir, "internal", "app", "routes_"+fileSlug(svc.Name)+".go")
+		fileData := struct {
+			ServiceName string
+		}{
+			ServiceName: svc.Name,
+		}
+		if err := writeTemplate(p, appRoutesServiceTemplate, fileData); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func writeGatewayHandler(cfg Config, meta ProtoMeta) error {
 	path := filepath.Join(cfg.OutDir, gatewayHandlerPath(cfg.Arch))
 	methods, err := buildMethodTemplates(meta.Services, cfg.RoutePrefix, cfg.RouteMap, cfg.ServicePrefix)
@@ -476,7 +595,11 @@ func writeGatewayHandler(cfg Config, meta ProtoMeta) error {
 		Methods:      methods,
 		OpenAPI:      cfg.OpenAPI,
 	}
-	return writeTemplate(path, gatewayHandlerTemplate, data)
+	if err := writeTemplate(path, gatewayHandlerTemplate, data); err != nil {
+		return err
+	}
+	adapterPath := filepath.Join(cfg.OutDir, "internal", "adapter", "inbound", "httpfiber", "handler.go")
+	return writeTemplate(adapterPath, gatewayHandlerTemplate, data)
 }
 
 func writeValidation(cfg Config, meta ProtoMeta) error {
@@ -528,11 +651,16 @@ func writeGRPCClient(cfg Config, meta ProtoMeta) error {
 		ResponseType: trimProtoType(meta.PrimaryRPC.ResponseType),
 		Methods:      methods,
 	}
-	return writeTemplate(path, grpcClientTemplate, data)
+	if err := writeTemplate(path, grpcClientTemplate, data); err != nil {
+		return err
+	}
+	adapterPath := filepath.Join(cfg.OutDir, "internal", "adapter", "outbound", "grpcclient", "client.go")
+	return writeTemplate(adapterPath, grpcClientTemplate, data)
 }
 
 func writeGRPCServerHandler(cfg Config, meta ProtoMeta) error {
 	baseDir := filepath.Join(cfg.OutDir, grpcServerHandlerDir(cfg.Arch))
+	adapterBaseDir := filepath.Join(cfg.OutDir, "internal", "adapter", "inbound", "grpcserver")
 	services := buildServiceTemplates(meta.Services)
 	registerData := struct {
 		ModulePath      string
@@ -548,6 +676,9 @@ func writeGRPCServerHandler(cfg Config, meta ProtoMeta) error {
 		UsecasePkgAlias: usecaseInterfaceAlias(cfg.Arch),
 	}
 	if err := writeTemplate(filepath.Join(baseDir, "register.go"), grpcServerRegisterTemplate, registerData); err != nil {
+		return err
+	}
+	if err := writeTemplate(filepath.Join(adapterBaseDir, "register.go"), grpcServerRegisterTemplate, registerData); err != nil {
 		return err
 	}
 	for _, svc := range services {
@@ -570,6 +701,10 @@ func writeGRPCServerHandler(cfg Config, meta ProtoMeta) error {
 		if err := writeTemplate(handlerPath, grpcServerHandlerBaseTemplate, handlerData); err != nil {
 			return err
 		}
+		adapterHandlerPath := filepath.Join(adapterBaseDir, fileSlug(svc.Name)+"_handler.go")
+		if err := writeTemplate(adapterHandlerPath, grpcServerHandlerBaseTemplate, handlerData); err != nil {
+			return err
+		}
 		for _, method := range svc.Methods {
 			methodData := grpcMethodTemplate{
 				ModulePath:   cfg.ModulePath,
@@ -583,6 +718,48 @@ func writeGRPCServerHandler(cfg Config, meta ProtoMeta) error {
 			if err := writeTemplate(methodPath, grpcServerHandlerMethodTemplate, methodData); err != nil {
 				return err
 			}
+			adapterMethodPath := filepath.Join(adapterBaseDir, fileSlug(svc.Name)+"_"+fileSlug(method.Name)+".go")
+			if err := writeTemplate(adapterMethodPath, grpcServerHandlerMethodTemplate, methodData); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func writePortByService(cfg Config, meta ProtoMeta) error {
+	for _, svc := range buildServiceTemplates(meta.Services) {
+		inboundPath := filepath.Join(cfg.OutDir, "internal", "port", fileSlug(svc.Name), "inbound.go")
+		outboundPath := filepath.Join(cfg.OutDir, "internal", "port", fileSlug(svc.Name), "outbound.go")
+		inData := struct {
+			ModulePath string
+			Service    serviceTemplate
+			HasMethods bool
+		}{
+			ModulePath: cfg.ModulePath,
+			Service:    svc,
+			HasMethods: len(svc.Methods) > 0,
+		}
+		if err := writeTemplate(inboundPath, portInboundByServiceTemplate, inData); err != nil {
+			return err
+		}
+		if err := writeTemplate(outboundPath, portOutboundByServiceTemplate, inData); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeWorkerByService(cfg Config, meta ProtoMeta) error {
+	for _, svc := range buildServiceTemplates(meta.Services) {
+		workerPath := filepath.Join(cfg.OutDir, "internal", "worker", fileSlug(svc.Name), "processor.go")
+		data := struct {
+			ServiceName string
+		}{
+			ServiceName: svc.Name,
+		}
+		if err := writeTemplate(workerPath, workerProcessorTemplate, data); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1334,7 +1511,7 @@ func (s *Store) Close() error {
 
 const hexServiceInboundTemplate = `package inbound
 
-{{- if .HasRPC}}
+{{- if .HasMethods}}
 import (
 	"context"
 
@@ -1360,6 +1537,12 @@ type {{.InterfaceName}} interface {
 const hexServiceOutboundTemplate = `package outbound
 
 // TODO: define outbound ports here.
+`
+
+const domainServiceTemplate = `package domain
+
+// ServiceName identifies the bounded context.
+const ServiceName = "{{.ServiceName}}"
 `
 
 const hexServiceUsecaseBaseTemplate = `package usecase
@@ -1458,7 +1641,7 @@ func Test{{.StructName}}_{{.MethodName}}(t *testing.T) {
 
 const cleanServiceInterfacesTemplate = `package interfaces
 
-{{- if .HasRPC}}
+{{- if .HasMethods}}
 import (
 	"context"
 
@@ -1621,12 +1804,18 @@ const redocHTMLTemplate = `<!DOCTYPE html>
 </html>
 `
 
-const projectMakefileTemplate = `BINARY_GATEWAY ?= gateway
+const projectMakefileTemplate = `BINARY_API ?= api
+BINARY_GRPC ?= grpc
+BINARY_WORKER ?= worker
+BINARY_GATEWAY ?= gateway
 BINARY_SERVER ?= server
 BINARY_COMBINED ?= combined
 
 .PHONY: build
 build:
+	go build -o bin/$(BINARY_API) ./cmd/api
+	go build -o bin/$(BINARY_GRPC) ./cmd/grpc
+	go build -o bin/$(BINARY_WORKER) ./cmd/worker
 	go build -o bin/$(BINARY_GATEWAY) ./cmd/gateway
 	go build -o bin/$(BINARY_SERVER) ./cmd/server
 	go build -o bin/$(BINARY_COMBINED) ./cmd/combined
@@ -1657,7 +1846,19 @@ tidy:
 
 .PHONY: dev
 dev:
-	go run ./cmd/combined
+	go run ./cmd/api
+
+.PHONY: dev-api
+dev-api:
+	go run ./cmd/api
+
+.PHONY: dev-grpc
+dev-grpc:
+	go run ./cmd/grpc
+
+.PHONY: dev-worker
+dev-worker:
+	go run ./cmd/worker
 
 .PHONY: dev-combined
 dev-combined:
@@ -2537,16 +2738,16 @@ func main() {
 		zap.L().Fatal("failed to listen", zap.Error(err))
 	}
 
-grpcSrv := grpc.NewServer(
-    grpc.StatsHandler(observability.ServerStatsHandler()),
-    grpc.ChainUnaryInterceptor(
-        middleware.UnaryServerRequestIDInterceptor(),
-        middleware.UnaryServerLoggerInterceptor(),
-        middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
-        middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
-        observability.UnaryServerMetricsInterceptor(),
-    ),
-)
+	grpcSrv := grpc.NewServer(
+		grpc.StatsHandler(observability.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerRequestIDInterceptor(),
+			middleware.UnaryServerLoggerInterceptor(),
+			middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
+			middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
+			observability.UnaryServerMetricsInterceptor(),
+		),
+	)
 	healthpb.RegisterHealthServer(grpcSrv, health.NewServer())
 	{{- if .HasRPC}}
 	var store persistence.Store
@@ -2616,21 +2817,27 @@ const gatewayHandlerTemplate = `package httpfiber
 
 import (
 	"context"
-	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"time"
+	{{if .HasRPC}}
+	"fmt"
+	"strconv"
+	{{end}}
 
 	"github.com/gofiber/fiber/v3"
 	"{{.ModulePath}}/internal/common/logger"
 	"{{.ModulePath}}/internal/repository/grpcclient"
-	{{if .HasRPC}}pb "{{.ModulePath}}/pkg"{{end}}
+	{{if .HasRPC}}
+	pb "{{.ModulePath}}/pkg"
+	{{end}}
 	"go.uber.org/zap"
-	{{if .HasRPC}}"google.golang.org/grpc/codes"{{end}}
-	{{if .HasRPC}}"google.golang.org/grpc/status"{{end}}
-	{{if .HasRPC}}"google.golang.org/protobuf/encoding/protojson"{{end}}
-	{{if .HasRPC}}"google.golang.org/protobuf/reflect/protoreflect"{{end}}
+	{{if .HasRPC}}
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	{{end}}
 	"google.golang.org/grpc/metadata"
 )
 
@@ -2668,7 +2875,8 @@ func (h *Handler) Register(app *fiber.App) {
 		}
 		return c.SendString("ready")
 	})
-	{{if .OpenAPI}}app.Get("/openapi.json", func(c fiber.Ctx) error {
+	{{if .OpenAPI}}
+	app.Get("/openapi.json", func(c fiber.Ctx) error {
 		return serveOpenAPI(c, "api/openapi/openapi.json")
 	})
 	app.Get("/openapi.yaml", func(c fiber.Ctx) error {
@@ -2676,8 +2884,11 @@ func (h *Handler) Register(app *fiber.App) {
 	})
 	app.Get("/docs", func(c fiber.Ctx) error {
 		return serveOpenAPI(c, "docs/redoc.html")
-	}){{end}}
-	{{if .HasRPC}}{{range $method := .Methods}}app.Post("{{$method.Route}}", func(c fiber.Ctx) error {
+	})
+	{{end}}
+	{{if .HasRPC}}
+	{{range $method := .Methods}}
+	app.Post("{{$method.Route}}", func(c fiber.Ctx) error {
 		ctx := contextWithLogger(c)
 		if requestID := requestIDFromFiber(c); requestID != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "x-request-id", requestID)
@@ -2717,7 +2928,10 @@ func (h *Handler) Register(app *fiber.App) {
 			return c.Status(fiber.StatusInternalServerError).JSON(errorResponse(c, "internal", "failed to encode response", nil))
 		}
 		return c.Type("json").Send(payload)
-	}){{end}}{{else}}app.Get("{{.RoutePrefix}}/ping", func(c fiber.Ctx) error {
+	})
+	{{end}}
+	{{else}}
+	app.Get("{{.RoutePrefix}}/ping", func(c fiber.Ctx) error {
 		ctx := contextWithLogger(c)
 		if requestID := requestIDFromFiber(c); requestID != "" {
 			ctx = metadata.AppendToOutgoingContext(ctx, "x-request-id", requestID)
@@ -2738,7 +2952,8 @@ func (h *Handler) Register(app *fiber.App) {
 			})
 		}
 		return c.JSON(fiber.Map{"status": response})
-	}){{end}}
+	})
+	{{end}}
 }
 
 func serveOpenAPI(c fiber.Ctx, path string) error {
@@ -2955,7 +3170,9 @@ import (
 
 	"{{.ModulePath}}/internal/common/logger"
 	"{{.ModulePath}}/internal/common/observability"
-	{{if .HasRPC}}pb "{{.ModulePath}}/pkg"{{end}}
+	{{if .HasRPC}}
+	pb "{{.ModulePath}}/pkg"
+	{{end}}
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -3020,7 +3237,8 @@ func (c *Client) HealthCheck(ctx context.Context) error {
 	return err
 }
 
-{{if .HasRPC}}{{range $method := .Methods}}
+{{if .HasRPC}}
+{{range $method := .Methods}}
 // {{$method.ServiceName}}/{{$method.Name}} calls the gRPC method.
 func (c *Client) {{$method.FuncName}}(ctx context.Context, req *pb.{{$method.RequestType}}) (*pb.{{$method.ResponseType}}, error) {
 	return withRetry(ctx, c.opts.RetryAttempts, c.opts.RetryBackoff, func(ctx context.Context) (*pb.{{$method.ResponseType}}, error) {
@@ -3028,7 +3246,8 @@ func (c *Client) {{$method.FuncName}}(ctx context.Context, req *pb.{{$method.Req
 		return client.{{$method.Name}}(ctx, req)
 	})
 }
-{{end}}{{else}}
+{{end}}
+{{else}}
 // Ping is a placeholder for a real gRPC client call.
 func (c *Client) Ping(ctx context.Context) (string, error) {
 	return withRetry(ctx, c.opts.RetryAttempts, c.opts.RetryBackoff, func(ctx context.Context) (string, error) {
@@ -3099,6 +3318,283 @@ func clientUnaryLogger() grpc.UnaryClientInterceptor {
 		)
 		return err
 	}
+}
+`
+
+const apiMainTemplate = `package main
+
+import (
+	"{{.ModulePath}}/internal/app"
+)
+
+func main() {
+	app.RunAPI()
+}
+`
+
+const grpcMainTemplate = `package main
+
+import (
+	"{{.ModulePath}}/internal/app"
+)
+
+func main() {
+	app.RunGRPC()
+}
+`
+
+const workerMainTemplate = `package main
+
+import (
+	"{{.ModulePath}}/internal/app"
+)
+
+func main() {
+	app.RunWorker()
+}
+`
+
+const appContainerTemplate = `package app
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"{{.ModulePath}}/internal/common/config"
+	"{{.ModulePath}}/internal/common/logger"
+	"{{.ModulePath}}/internal/common/observability"
+	"{{.ModulePath}}/internal/common/runtime"
+	grpcclient "{{.ModulePath}}/internal/repository/grpcclient"
+	{{.UsecaseAlias}} "{{.ModulePath}}/{{.UsecasePkg}}"
+	"{{.ModulePath}}/{{.ServerPkg}}"
+	"{{.ModulePath}}/internal/transport/middleware"
+	"{{.ModulePath}}/{{.HandlerPkg}}"
+	"github.com/gofiber/fiber/v3"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+)
+
+type Container struct {
+	Config config.Config
+}
+
+func NewContainer() (*Container, error) {
+	cfg := config.Load()
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &Container{Config: cfg}, nil
+}
+
+func RunAPI() {
+	c, err := NewContainer()
+	if err != nil {
+		panic(err)
+	}
+	logShutdown, err := logger.Init(c.Config.LogLevel, c.Config.AppName, c.Config.AppVersion)
+	if err != nil {
+		panic(err)
+	}
+	defer logShutdown()
+	obsShutdown := observability.Init(c.Config.ObservabilityEnabled())
+	defer obsShutdown()
+
+	store, closeStore, err := runtime.BuildStore(c.Config.SQLiteDSN)
+	if err != nil {
+		zap.L().Fatal("build store", zap.Error(err))
+	}
+	defer closeStore()
+	deps := grpcserver.Deps{}
+	{{- range .Services}}
+	deps.{{.FieldName}} = {{$.UsecaseAlias}}.New{{.StructName}}(store)
+	{{- end}}
+
+	lis, err := net.Listen("tcp", c.Config.GRPCAddr)
+	if err != nil {
+		zap.L().Fatal("listen", zap.Error(err))
+	}
+	grpcSrv := grpc.NewServer(
+		grpc.StatsHandler(observability.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerRequestIDInterceptor(),
+			middleware.UnaryServerLoggerInterceptor(),
+			middleware.UnaryServerAuthInterceptor(c.Config.AuthMode, c.Config.AuthAPIKey, c.Config.AuthJWTSecret, strings.Split(c.Config.AuthPublicMethods, ","), strings.Split(c.Config.AuthRequiredMethods, ",")),
+			middleware.UnaryServerRateLimitInterceptor(c.Config.RateLimitRPS, c.Config.RateLimitBurst, c.Config.RateLimitKeyOrder),
+			observability.UnaryServerMetricsInterceptor(),
+		),
+	)
+	healthpb.RegisterHealthServer(grpcSrv, health.NewServer())
+	grpcserver.Register(grpcSrv, deps)
+
+	app := fiber.New()
+	middleware.RegisterMiddlewares(app, c.Config, zap.L())
+	handler, err := httpfiber.New(c.Config.GRPCAddr, grpcclient.Options{
+		Timeout:       c.Config.GRPCTimeout,
+		RetryAttempts: c.Config.GRPCRetryAttempts,
+		RetryBackoff:  c.Config.GRPCRetryBackoff,
+	})
+	if err != nil {
+		zap.L().Fatal("grpc client", zap.Error(err))
+	}
+	defer handler.Close()
+	RegisterRoutes(app, handler)
+
+	errCh := make(chan error, 2)
+	go func() { errCh <- grpcSrv.Serve(lis) }()
+	go func() { errCh <- app.Listen(c.Config.GatewayAddr) }()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			zap.L().Error("server error", zap.Error(err))
+		}
+	case <-sigCh:
+		zap.L().Info("shutdown signal")
+	}
+	grpcSrv.GracefulStop()
+	_ = app.Shutdown()
+}
+
+func RunGRPC() {
+	c, err := NewContainer()
+	if err != nil {
+		panic(err)
+	}
+	logShutdown, err := logger.Init(c.Config.LogLevel, c.Config.AppName, c.Config.AppVersion)
+	if err != nil {
+		panic(err)
+	}
+	defer logShutdown()
+	obsShutdown := observability.Init(c.Config.ObservabilityEnabled())
+	defer obsShutdown()
+
+	store, closeStore, err := runtime.BuildStore(c.Config.SQLiteDSN)
+	if err != nil {
+		zap.L().Fatal("build store", zap.Error(err))
+	}
+	defer closeStore()
+	deps := runtime.BuildGRPCDeps(store)
+
+	lis, err := net.Listen("tcp", c.Config.GRPCAddr)
+	if err != nil {
+		zap.L().Fatal("listen", zap.Error(err))
+	}
+	srv := grpc.NewServer()
+	grpcserver.Register(srv, deps)
+	healthpb.RegisterHealthServer(srv, health.NewServer())
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(lis) }()
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	select {
+	case <-sigCh:
+	case <-errCh:
+	}
+	srv.GracefulStop()
+}
+
+func RunWorker() {
+	c, err := NewContainer()
+	if err != nil {
+		panic(err)
+	}
+	logShutdown, err := logger.Init(c.Config.LogLevel, c.Config.AppName, c.Config.AppVersion)
+	if err != nil {
+		panic(err)
+	}
+	defer logShutdown()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			zap.L().Info("worker tick")
+		}
+	}
+}
+`
+
+const appRoutesTemplate = `package app
+
+import (
+	"github.com/gofiber/fiber/v3"
+	httpfiber "{{.ModulePath}}/{{.HandlerPkg}}"
+)
+
+func RegisterRoutes(app *fiber.App, handler *httpfiber.Handler) {
+	handler.Register(app)
+}
+`
+
+const appRoutesServiceTemplate = `package app
+
+// register{{.ServiceName}}Routes is generated per-service route registrar hook.
+// Keep this file for service-focused route customization.
+func register{{.ServiceName}}Routes() {}
+`
+
+const portInboundByServiceTemplate = `package port
+
+{{- if .HasMethods}}
+import (
+	"context"
+	pb "{{.ModulePath}}/pkg"
+)
+{{- end}}
+
+// {{.Service.InterfaceName}} defines inbound contract for {{.Service.Name}}.
+type {{.Service.InterfaceName}} interface {
+{{- if .HasMethods}}
+{{- range .Service.Methods}}
+	{{.Name}}(ctx context.Context, req *pb.{{.RequestType}}) (*pb.{{.ResponseType}}, error)
+{{- end}}
+{{- else}}
+	// TODO: define inbound methods.
+{{- end}}
+}
+`
+
+const portOutboundByServiceTemplate = `package port
+
+import "context"
+
+// Queue is a generic worker queue contract for {{.Service.Name}}.
+type Queue interface {
+	Enqueue(ctx context.Context, topic string, payload []byte) error
+	Dequeue(ctx context.Context, topic string) ([]byte, error)
+	Ack(ctx context.Context, topic string, payload []byte) error
+	Nack(ctx context.Context, topic string, payload []byte) error
+}
+`
+
+const workerProcessorTemplate = `package worker
+
+import "context"
+
+// Processor is a generated worker stub for {{.ServiceName}}.
+type Processor struct{}
+
+func New() *Processor { return &Processor{} }
+
+func (p *Processor) Process(ctx context.Context) error {
+	_ = ctx
+	return nil
 }
 `
 

@@ -107,6 +107,9 @@ func Plan(cfg Config) ([]string, error) {
 		"Jenkinsfile",
 		"routes.yaml",
 		"assets/logo.txt",
+		filepath.Join("cmd", "api", "main.go"),
+		filepath.Join("cmd", "grpc", "main.go"),
+		filepath.Join("cmd", "worker", "main.go"),
 		filepath.Join("internal", "common", "config", "config.go"),
 		filepath.Join("internal", "common", "logger", "logger.go"),
 		filepath.Join("internal", "common", "errors", "errors.go"),
@@ -115,8 +118,12 @@ func Plan(cfg Config) ([]string, error) {
 		filepath.Join("internal", "common", "observability", "grpc.go"),
 		filepath.Join("internal", "common", "observability", "metrics.go"),
 		filepath.Join("internal", "repository", "persistence", "persistence.go"),
+		filepath.Join("internal", "adapter", "outbound", "persistence", "persistence.go"),
 		filepath.Join("mocks", "store.go"),
 		filepath.Join("internal", "repository", "grpcclient", "client.go"),
+		filepath.Join("internal", "adapter", "outbound", "grpcclient", "client.go"),
+		filepath.Join("internal", "app", "container.go"),
+		filepath.Join("internal", "app", "routes.go"),
 		filepath.Join("internal", "model", "model.go"),
 		filepath.Join("internal", "transport", "middleware", "http.go"),
 		filepath.Join("internal", "transport", "middleware", "grpc.go"),
@@ -155,9 +162,17 @@ func Plan(cfg Config) ([]string, error) {
 		files = append(files,
 			filepath.Join("internal", "transport", "grpcserver", "register.go"),
 			filepath.Join("internal", "transport", "httpfiber", "handler.go"),
+			filepath.Join("internal", "adapter", "inbound", "grpcserver", "register.go"),
+			filepath.Join("internal", "adapter", "inbound", "httpfiber", "handler.go"),
 		)
 	}
 	for _, svc := range services {
+		files = append(files,
+			filepath.Join("internal", "app", "routes_"+fileSlug(svc.Name)+".go"),
+			filepath.Join("internal", "port", fileSlug(svc.Name), "inbound.go"),
+			filepath.Join("internal", "port", fileSlug(svc.Name), "outbound.go"),
+			filepath.Join("internal", "worker", fileSlug(svc.Name), "processor.go"),
+		)
 		if cfg.Arch == "clean" {
 			files = append(files,
 				filepath.Join("internal", "service", "impl", fileSlug(svc.Name)+"_usecase.go"),
@@ -179,8 +194,10 @@ func Plan(cfg Config) ([]string, error) {
 				files = append(files, filepath.Join("internal", "service", "usecase", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+"_test.go"))
 			}
 			files = append(files, filepath.Join("internal", "transport", "grpcserver", fileSlug(svc.Name)+"_handler.go"))
+			files = append(files, filepath.Join("internal", "adapter", "inbound", "grpcserver", fileSlug(svc.Name)+"_handler.go"))
 			for _, method := range svc.Methods {
 				files = append(files, filepath.Join("internal", "transport", "grpcserver", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+".go"))
+				files = append(files, filepath.Join("internal", "adapter", "inbound", "grpcserver", fileSlug(svc.Name)+"_"+fileSlug(method.Name)+".go"))
 			}
 		}
 	}
@@ -446,9 +463,20 @@ func buildLayout(arch string, docker bool, k8s bool) ([]string, error) {
 		"api/openapi",
 		"assets",
 		"docs",
+		"cmd/api",
+		"cmd/grpc",
+		"cmd/worker",
 		"cmd/combined",
 		"cmd/gateway",
 		"cmd/server",
+		"internal/app",
+		"internal/domain",
+		"internal/port",
+		"internal/worker",
+		"internal/adapter/inbound/httpfiber",
+		"internal/adapter/inbound/grpcserver",
+		"internal/adapter/outbound/persistence",
+		"internal/adapter/outbound/grpcclient",
 		"internal/common",
 		"internal/model",
 		"internal/repository/persistence",

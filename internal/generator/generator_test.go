@@ -1,8 +1,11 @@
 package generator
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -69,8 +72,17 @@ message ListResponse {}
 	assertExists(t, filepath.Join(outDir, "cmd", "gateway", "main.go"))
 	assertExists(t, filepath.Join(outDir, "cmd", "server", "main.go"))
 	assertExists(t, filepath.Join(outDir, "cmd", "combined", "main.go"))
+	assertExists(t, filepath.Join(outDir, "cmd", "api", "main.go"))
+	assertExists(t, filepath.Join(outDir, "cmd", "grpc", "main.go"))
+	assertExists(t, filepath.Join(outDir, "cmd", "worker", "main.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "app", "container.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "app", "routes.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "transport", "httpfiber", "handler.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "adapter", "inbound", "httpfiber", "handler.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "adapter", "inbound", "grpcserver", "register.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "repository", "grpcclient", "client.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "adapter", "outbound", "grpcclient", "client.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "adapter", "outbound", "persistence", "persistence.go"))
 	assertExists(t, filepath.Join(outDir, "mocks", "store.go"))
 	assertExists(t, filepath.Join(outDir, "mocks", "store.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "common", "observability", "otel.go"))
@@ -97,7 +109,11 @@ message ListResponse {}
 	assertExists(t, filepath.Join(outDir, "docs", "redoc.html"))
 	assertExists(t, filepath.Join(outDir, "docs", "redocly.yaml"))
 	assertExists(t, filepath.Join(outDir, "internal", "common", "runtime", "wire.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "port", "campaign_service", "inbound.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "port", "campaign_service", "outbound.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "worker", "campaign_service", "processor.go"))
 	assertExists(t, filepath.Join(outDir, "pkg", "validation.go"))
+	assertGoParses(t, filepath.Join(outDir, "internal", "app", "container.go"))
 	assertFileContains(t, filepath.Join(outDir, "cmd", "gateway", "main.go"), "handler.Register")
 	assertFileContains(t, filepath.Join(outDir, "internal", "transport", "httpfiber", "handler.go"), "Ping(ctx, req)")
 	assertFileContains(t, filepath.Join(outDir, "internal", "transport", "httpfiber", "handler.go"), "protojson.Unmarshal")
@@ -192,6 +208,11 @@ message PingResponse {}
 	assertFileContains(t, filepath.Join(outDir, "internal", "common", "observability", "metrics.go"), "UnaryServerMetricsInterceptor")
 	assertExists(t, filepath.Join(outDir, "internal", "service", "impl", "clean_service_ping_test.go"))
 	assertExists(t, filepath.Join(outDir, "internal", "common", "runtime", "wire.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "app", "container.go"))
+	assertExists(t, filepath.Join(outDir, "cmd", "api", "main.go"))
+	assertExists(t, filepath.Join(outDir, "cmd", "worker", "main.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "port", "clean_service", "inbound.go"))
+	assertExists(t, filepath.Join(outDir, "internal", "worker", "clean_service", "processor.go"))
 	assertExists(t, filepath.Join(outDir, "pkg", "validation.go"))
 
 	if _, err := os.Stat(filepath.Join(outDir, "deployments", "docker")); err == nil {
@@ -334,5 +355,139 @@ func assertFileContains(t *testing.T, path string, fragment string) {
 	}
 	if !strings.Contains(string(content), fragment) {
 		t.Fatalf("expected %s to contain %q", path, fragment)
+	}
+}
+
+func TestGeneratedGoTemplates_ParseMatrix(t *testing.T) {
+	root := t.TempDir()
+	withRPCProto := filepath.Join(root, "with-rpc.proto")
+	withoutRPCProto := filepath.Join(root, "without-rpc.proto")
+
+	withRPC := `syntax = "proto3";
+package matrix.withrpc;
+service MatrixService {
+  rpc Ping (PingRequest) returns (PingResponse);
+}
+message PingRequest {}
+message PingResponse {}
+`
+	withoutRPC := `syntax = "proto3";
+package matrix.withoutrpc;
+service MatrixService {}
+message PingRequest {}
+message PingResponse {}
+`
+
+	if err := os.WriteFile(withRPCProto, []byte(withRPC), 0o644); err != nil {
+		t.Fatalf("write with rpc proto: %v", err)
+	}
+	if err := os.WriteFile(withoutRPCProto, []byte(withoutRPC), 0o644); err != nil {
+		t.Fatalf("write without rpc proto: %v", err)
+	}
+
+	cases := []struct {
+		name      string
+		arch      string
+		openAPI   bool
+		hasRPC    bool
+		protoPath string
+	}{
+		{name: "hexagonal-rpc-openapi", arch: "hexagonal", openAPI: true, hasRPC: true, protoPath: withRPCProto},
+		{name: "hexagonal-no-rpc", arch: "hexagonal", openAPI: false, hasRPC: false, protoPath: withoutRPCProto},
+		{name: "clean-rpc-openapi", arch: "clean", openAPI: true, hasRPC: true, protoPath: withRPCProto},
+		{name: "clean-no-rpc", arch: "clean", openAPI: false, hasRPC: false, protoPath: withoutRPCProto},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			outDir := filepath.Join(root, "out-"+tc.name)
+			cfg := Config{
+				ProtoFiles:    []string{tc.protoPath},
+				OutDir:        outDir,
+				Arch:          tc.arch,
+				HTTPMapping:   "annotations",
+				OpenAPI:       tc.openAPI,
+				Observability: "otel",
+				Auth:          "none",
+				K8s:           false,
+				Docker:        false,
+				GatewayMode:   "grpc",
+				BinaryName:    "fgwgen",
+			}
+			if err := Run(cfg); err != nil {
+				t.Fatalf("run: %v", err)
+			}
+
+			handlerPath := filepath.Join(outDir, "internal", "transport", "httpfiber", "handler.go")
+			if tc.arch == "clean" {
+				handlerPath = filepath.Join(outDir, "internal", "transport", "controllers", "httpfiber", "handler.go")
+			}
+			clientPath := filepath.Join(outDir, "internal", "repository", "grpcclient", "client.go")
+			containerPath := filepath.Join(outDir, "internal", "app", "container.go")
+			apiMainPath := filepath.Join(outDir, "cmd", "api", "main.go")
+			workerMainPath := filepath.Join(outDir, "cmd", "worker", "main.go")
+
+			assertGoParses(t, handlerPath)
+			assertGoParses(t, clientPath)
+			assertGoParses(t, containerPath)
+			assertGoParses(t, apiMainPath)
+			assertGoParses(t, workerMainPath)
+			assertNoConcatArtifacts(t, handlerPath)
+			assertNoConcatArtifacts(t, clientPath)
+
+			if tc.hasRPC {
+				assertFileContains(t, handlerPath, "app.Post(")
+			} else {
+				assertFileContains(t, handlerPath, "/ping")
+			}
+		})
+	}
+}
+
+func TestScaffoldTemplate_NoConcatControlBlocks(t *testing.T) {
+	scaffoldPath := filepath.Join("scaffold.go")
+	content, err := os.ReadFile(scaffoldPath)
+	if err != nil {
+		t.Fatalf("read scaffold: %v", err)
+	}
+	raw := string(content)
+
+	if strings.Contains(raw, "}){{end}}") {
+		t.Fatalf("found unsafe template concat pattern: %q", "}){{end}}")
+	}
+	if strings.Contains(raw, "{{end}}{{else}}") {
+		t.Fatalf("found unsafe template concat pattern: %q", "{{end}}{{else}}")
+	}
+
+	unsafeElse := regexp.MustCompile(`\{\{end\}\}\{\{else\}\}\S`)
+	if unsafeElse.MatchString(raw) {
+		t.Fatalf("found inline {{end}}{{else}} followed by token")
+	}
+}
+
+func assertGoParses(t *testing.T, path string) {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	fset := token.NewFileSet()
+	if _, err := parser.ParseFile(fset, path, content, parser.AllErrors); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+}
+
+func assertNoConcatArtifacts(t *testing.T, path string) {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	raw := string(content)
+	bad := []string{"})app.", "})func ", "})if ", "})switch ", "})for "}
+	for _, fragment := range bad {
+		if strings.Contains(raw, fragment) {
+			t.Fatalf("found concat artifact %q in %s", fragment, path)
+		}
 	}
 }
