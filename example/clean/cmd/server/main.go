@@ -13,8 +13,8 @@ import (
 	"example.com/clean/calculator/internal/common/observability"
 	"example.com/clean/calculator/internal/repository/persistence"
 	impl "example.com/clean/calculator/internal/service/impl"
-	"example.com/clean/calculator/internal/transport/middleware"
 	"example.com/clean/calculator/internal/transport/controllers/grpcserver"
+	"example.com/clean/calculator/internal/transport/middleware"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -40,16 +40,16 @@ func main() {
 		zap.L().Fatal("failed to listen", zap.Error(err))
 	}
 
-srv := grpc.NewServer(
-    grpc.StatsHandler(observability.ServerStatsHandler()),
-    grpc.ChainUnaryInterceptor(
-        middleware.UnaryServerRequestIDInterceptor(),
-        middleware.UnaryServerLoggerInterceptor(),
-        middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
-        middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
-        observability.UnaryServerMetricsInterceptor(),
-    ),
-)
+	srv := grpc.NewServer(
+		grpc.StatsHandler(observability.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerRequestIDInterceptor(),
+			middleware.UnaryServerLoggerInterceptor(),
+			middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
+			middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
+			observability.UnaryServerMetricsInterceptor(),
+		),
+	)
 	healthpb.RegisterHealthServer(srv, health.NewServer())
 	var store persistence.Store
 	store, err = persistence.NewSQLiteStore(cfg.SQLiteDSN)

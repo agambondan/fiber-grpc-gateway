@@ -8,16 +8,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v3"
 	"example.com/hexagonal/calculator/internal/common/logger"
 	"example.com/hexagonal/calculator/internal/repository/grpcclient"
 	pb "example.com/hexagonal/calculator/pkg"
+	"github.com/gofiber/fiber/v3"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/reflect/protoreflect"
-	"google.golang.org/grpc/metadata"
 )
 
 // Handler holds HTTP handlers for the gateway.
@@ -156,7 +156,6 @@ func requestLogger(c fiber.Ctx) *zap.Logger {
 func requestIDFromFiber(c fiber.Ctx) string {
 	return c.Get("x-request-id")
 }
-
 
 func validateRequest(req protoreflect.ProtoMessage) error {
 	if req == nil {
@@ -309,4 +308,3 @@ func parseScalar(kind protoreflect.Kind, enum protoreflect.EnumDescriptor, value
 		return protoreflect.Value{}, false
 	}
 }
-

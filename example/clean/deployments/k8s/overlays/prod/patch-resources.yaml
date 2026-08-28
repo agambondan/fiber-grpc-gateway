@@ -1,20 +1,20 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: v1-gateway
+    name: v1-gateway
 spec:
-  selector:
-    matchLabels:
-      app: v1-gateway
-      component: gateway
-  template:
-    spec:
-      containers:
-        - name: gateway
-          resources:
-            requests:
-              cpu: "100m"
-              memory: "128Mi"
-            limits:
-              cpu: "500m"
-              memory: "512Mi"
+    selector:
+        matchLabels:
+            app: v1-gateway
+            component: gateway
+    template:
+        spec:
+            containers:
+                - name: gateway
+                  resources:
+                      requests:
+                          cpu: "100m"
+                          memory: "128Mi"
+                      limits:
+                          cpu: "500m"
+                          memory: "512Mi"

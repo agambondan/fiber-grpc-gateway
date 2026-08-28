@@ -11,12 +11,12 @@ import (
 	"example.com/clean/calculator/internal/common/config"
 	"example.com/clean/calculator/internal/common/logger"
 	"example.com/clean/calculator/internal/common/observability"
+	"example.com/clean/calculator/internal/repository/grpcclient"
 	"example.com/clean/calculator/internal/repository/persistence"
 	impl "example.com/clean/calculator/internal/service/impl"
-	"example.com/clean/calculator/internal/transport/middleware"
-	"example.com/clean/calculator/internal/transport/controllers/httpfiber"
 	"example.com/clean/calculator/internal/transport/controllers/grpcserver"
-	"example.com/clean/calculator/internal/repository/grpcclient"
+	"example.com/clean/calculator/internal/transport/controllers/httpfiber"
+	"example.com/clean/calculator/internal/transport/middleware"
 	"github.com/gofiber/fiber/v3"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -43,16 +43,16 @@ func main() {
 		zap.L().Fatal("failed to listen", zap.Error(err))
 	}
 
-grpcSrv := grpc.NewServer(
-    grpc.StatsHandler(observability.ServerStatsHandler()),
-    grpc.ChainUnaryInterceptor(
-        middleware.UnaryServerRequestIDInterceptor(),
-        middleware.UnaryServerLoggerInterceptor(),
-        middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
-        middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
-        observability.UnaryServerMetricsInterceptor(),
-    ),
-)
+	grpcSrv := grpc.NewServer(
+		grpc.StatsHandler(observability.ServerStatsHandler()),
+		grpc.ChainUnaryInterceptor(
+			middleware.UnaryServerRequestIDInterceptor(),
+			middleware.UnaryServerLoggerInterceptor(),
+			middleware.UnaryServerAuthInterceptor(cfg.AuthMode, cfg.AuthAPIKey, cfg.AuthJWTSecret, strings.Split(cfg.AuthPublicMethods, ","), strings.Split(cfg.AuthRequiredMethods, ",")),
+			middleware.UnaryServerRateLimitInterceptor(cfg.RateLimitRPS, cfg.RateLimitBurst, cfg.RateLimitKeyOrder),
+			observability.UnaryServerMetricsInterceptor(),
+		),
+	)
 	healthpb.RegisterHealthServer(grpcSrv, health.NewServer())
 	var store persistence.Store
 	store, err = persistence.NewSQLiteStore(cfg.SQLiteDSN)

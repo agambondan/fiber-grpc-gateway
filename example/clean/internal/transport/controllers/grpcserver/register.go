@@ -1,7 +1,8 @@
 package grpcserver
+
 import (
-	pb "example.com/clean/calculator/pkg"
 	interfaces "example.com/clean/calculator/internal/service/interfaces"
+	pb "example.com/clean/calculator/pkg"
 	"google.golang.org/grpc"
 )
 

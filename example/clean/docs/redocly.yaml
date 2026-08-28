@@ -1,3 +1,3 @@
 apis:
-  main:
-    root: ../api/openapi/openapi.yaml
+    main:
+        root: ../api/openapi/openapi.yaml

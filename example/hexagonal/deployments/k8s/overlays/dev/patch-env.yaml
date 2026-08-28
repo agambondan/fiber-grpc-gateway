@@ -1,16 +1,16 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: v1-gateway
+    name: v1-gateway
 spec:
-  selector:
-    matchLabels:
-      app: v1-gateway
-      component: gateway
-  template:
-    spec:
-      containers:
-        - name: gateway
-          env:
-            - name: LOG_LEVEL
-              value: "debug"
+    selector:
+        matchLabels:
+            app: v1-gateway
+            component: gateway
+    template:
+        spec:
+            containers:
+                - name: gateway
+                  env:
+                      - name: LOG_LEVEL
+                        value: "debug"

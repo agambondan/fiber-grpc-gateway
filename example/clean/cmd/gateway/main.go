@@ -8,9 +8,9 @@ import (
 	"example.com/clean/calculator/internal/common/config"
 	"example.com/clean/calculator/internal/common/logger"
 	"example.com/clean/calculator/internal/common/observability"
-	"example.com/clean/calculator/internal/transport/middleware"
-	"example.com/clean/calculator/internal/transport/controllers/httpfiber"
 	"example.com/clean/calculator/internal/repository/grpcclient"
+	"example.com/clean/calculator/internal/transport/controllers/httpfiber"
+	"example.com/clean/calculator/internal/transport/middleware"
 	"github.com/gofiber/fiber/v3"
 	"go.uber.org/zap"
 )

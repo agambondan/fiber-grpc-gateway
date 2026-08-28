@@ -142,4 +142,4 @@ Generated files live in `api/openapi`. Docs are served at `/docs` using Redocly 
 - Wire transports in `internal/transport`
 - Add adapters in `internal/repository`
 - Run `make smoke` to hit basic health endpoints
- - Use `--plan` to preview generated files without writing
+- Use `--plan` to preview generated files without writing

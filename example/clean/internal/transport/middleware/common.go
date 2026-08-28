@@ -24,7 +24,7 @@ func newLimiter(rate float64, burst int) *limiter {
 	}
 	return &limiter{
 		rate:   rate,
-		burst: float64(burst),
+		burst:  float64(burst),
 		tokens: float64(burst),
 		last:   time.Now(),
 	}

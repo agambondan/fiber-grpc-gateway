@@ -1,8 +1,8 @@
 package grpcserver
 
 import (
-	pb "example.com/hexagonal/calculator/pkg"
 	inbound "example.com/hexagonal/calculator/internal/service/ports/inbound"
+	pb "example.com/hexagonal/calculator/pkg"
 )
 
 // CalculatorServiceHandler wires gRPC calls to usecases.

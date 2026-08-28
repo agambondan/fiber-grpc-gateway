@@ -1,10 +1,10 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: v1-config
-  labels:
-    app.kubernetes.io/name: v1
+    name: v1-config
+    labels:
+        app.kubernetes.io/name: v1
 
 data:
-  GATEWAY_ADDR: ":8080"
-  GRPC_ADDR: ":50051"
+    GATEWAY_ADDR: ":8080"
+    GRPC_ADDR: ":50051"

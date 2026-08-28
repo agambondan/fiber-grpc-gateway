@@ -12,62 +12,62 @@ import (
 
 // Config holds runtime configuration values.
 type Config struct {
-	GatewayAddr string
-	GRPCAddr    string
-	LogLevel    string
-	AppName     string
-	AppVersion  string
-	GRPCTimeout time.Duration
-	GRPCRetryAttempts int
-	GRPCRetryBackoff time.Duration
-	Observability string
-	SQLiteDSN   string
-	CORSAllowOrigins string
-	EnableCSRF bool
-	CookieSecure bool
-	CookieSameSite string
-	RequestTimeoutSec int
-	UploadsDir string
-	AuthMode string
-	AuthAPIKey string
-	AuthJWTSecret string
-	RateLimitRPS float64
-	RateLimitBurst int
-	RateLimitKeyOrder string
-	AuthPublicPaths string
-	AuthRequiredPaths string
-	AuthPublicMethods string
+	GatewayAddr         string
+	GRPCAddr            string
+	LogLevel            string
+	AppName             string
+	AppVersion          string
+	GRPCTimeout         time.Duration
+	GRPCRetryAttempts   int
+	GRPCRetryBackoff    time.Duration
+	Observability       string
+	SQLiteDSN           string
+	CORSAllowOrigins    string
+	EnableCSRF          bool
+	CookieSecure        bool
+	CookieSameSite      string
+	RequestTimeoutSec   int
+	UploadsDir          string
+	AuthMode            string
+	AuthAPIKey          string
+	AuthJWTSecret       string
+	RateLimitRPS        float64
+	RateLimitBurst      int
+	RateLimitKeyOrder   string
+	AuthPublicPaths     string
+	AuthRequiredPaths   string
+	AuthPublicMethods   string
 	AuthRequiredMethods string
 }
 
 // Load returns default configuration values.
 func Load() Config {
 	cfg := Config{
-		GatewayAddr: getEnv("GATEWAY_ADDR", ":8080"),
-		GRPCAddr:    getEnv("GRPC_ADDR", ":50051"),
-		LogLevel:    getEnv("LOG_LEVEL", "info"),
-		AppName:     getEnv("APP_NAME", "service"),
-		AppVersion:  getEnv("APP_VERSION", "dev"),
-		GRPCTimeout: getEnvDuration("GRPC_TIMEOUT", 3*time.Second),
-		GRPCRetryAttempts: getEnvInt("GRPC_RETRY_ATTEMPTS", 2),
-		GRPCRetryBackoff: getEnvDuration("GRPC_RETRY_BACKOFF", 200*time.Millisecond),
-		Observability: getEnv("OBSERVABILITY", "otel"),
-		SQLiteDSN:   getEnv("SQLITE_DSN", "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"),
-		CORSAllowOrigins: getEnv("CORS_ALLOW_ORIGINS", "*"),
-		EnableCSRF: getEnvBool("ENABLE_CSRF", false),
-		CookieSecure: getEnvBool("COOKIE_SECURE", true),
-		CookieSameSite: getEnv("COOKIE_SAME_SITE", "Lax"),
-		RequestTimeoutSec: getEnvInt("REQUEST_TIMEOUT_SEC", 0),
-		UploadsDir: getEnv("UPLOADS_DIR", ""),
-		AuthMode: getEnv("AUTH_MODE", "none"),
-		AuthAPIKey: getEnv("AUTH_API_KEY", ""),
-		AuthJWTSecret: getEnv("AUTH_JWT_SECRET", ""),
-		RateLimitRPS: getEnvFloat("RATE_LIMIT_RPS", 0),
-		RateLimitBurst: getEnvInt("RATE_LIMIT_BURST", 0),
-		RateLimitKeyOrder: getEnv("RATE_LIMIT_KEY_ORDER", "x-api-key,authorization,ip"),
-		AuthPublicPaths: getEnv("AUTH_PUBLIC_PATHS", "/healthz,/readyz,/openapi.json,/openapi.yaml"),
-		AuthRequiredPaths: getEnv("AUTH_REQUIRED_PATHS", ""),
-		AuthPublicMethods: getEnv("AUTH_PUBLIC_METHODS", ""),
+		GatewayAddr:         getEnv("GATEWAY_ADDR", ":8080"),
+		GRPCAddr:            getEnv("GRPC_ADDR", ":50051"),
+		LogLevel:            getEnv("LOG_LEVEL", "info"),
+		AppName:             getEnv("APP_NAME", "service"),
+		AppVersion:          getEnv("APP_VERSION", "dev"),
+		GRPCTimeout:         getEnvDuration("GRPC_TIMEOUT", 3*time.Second),
+		GRPCRetryAttempts:   getEnvInt("GRPC_RETRY_ATTEMPTS", 2),
+		GRPCRetryBackoff:    getEnvDuration("GRPC_RETRY_BACKOFF", 200*time.Millisecond),
+		Observability:       getEnv("OBSERVABILITY", "otel"),
+		SQLiteDSN:           getEnv("SQLITE_DSN", "file:data.db?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"),
+		CORSAllowOrigins:    getEnv("CORS_ALLOW_ORIGINS", "*"),
+		EnableCSRF:          getEnvBool("ENABLE_CSRF", false),
+		CookieSecure:        getEnvBool("COOKIE_SECURE", true),
+		CookieSameSite:      getEnv("COOKIE_SAME_SITE", "Lax"),
+		RequestTimeoutSec:   getEnvInt("REQUEST_TIMEOUT_SEC", 0),
+		UploadsDir:          getEnv("UPLOADS_DIR", ""),
+		AuthMode:            getEnv("AUTH_MODE", "none"),
+		AuthAPIKey:          getEnv("AUTH_API_KEY", ""),
+		AuthJWTSecret:       getEnv("AUTH_JWT_SECRET", ""),
+		RateLimitRPS:        getEnvFloat("RATE_LIMIT_RPS", 0),
+		RateLimitBurst:      getEnvInt("RATE_LIMIT_BURST", 0),
+		RateLimitKeyOrder:   getEnv("RATE_LIMIT_KEY_ORDER", "x-api-key,authorization,ip"),
+		AuthPublicPaths:     getEnv("AUTH_PUBLIC_PATHS", "/healthz,/readyz,/openapi.json,/openapi.yaml"),
+		AuthRequiredPaths:   getEnv("AUTH_REQUIRED_PATHS", ""),
+		AuthPublicMethods:   getEnv("AUTH_PUBLIC_METHODS", ""),
 		AuthRequiredMethods: getEnv("AUTH_REQUIRED_METHODS", ""),
 	}
 	if path := strings.TrimSpace(getEnv("CONFIG_FILE", "")); path != "" {
@@ -125,26 +125,26 @@ func loadFromFile(path string) (Config, error) {
 		return Config{}, err
 	}
 	cfg := Config{
-		GatewayAddr: getMapString(fc, "gateway_addr"),
-		GRPCAddr:    getMapString(fc, "grpc_addr"),
-		LogLevel:    getMapString(fc, "log_level"),
-		AppName:     getMapString(fc, "app_name"),
-		AppVersion:  getMapString(fc, "app_version"),
-		Observability: getMapString(fc, "observability"),
-		SQLiteDSN:   getMapString(fc, "sqlite_dsn"),
-		CORSAllowOrigins: strings.Join(getMapStringSlice(fc, "cors_allow_origins"), ","),
-		CookieSameSite: getMapString(fc, "cookie_same_site"),
-		RequestTimeoutSec: getMapInt(fc, "request_timeout_sec"),
-		UploadsDir: getMapString(fc, "uploads_dir"),
-		AuthMode: getMapString(fc, "auth_mode"),
-		AuthAPIKey: getMapString(fc, "auth_api_key"),
-		AuthJWTSecret: getMapString(fc, "auth_jwt_secret"),
-		RateLimitRPS: getMapFloat(fc, "rate_limit_rps"),
-		RateLimitBurst: getMapInt(fc, "rate_limit_burst"),
-		RateLimitKeyOrder: getMapString(fc, "rate_limit_key_order"),
-		AuthPublicPaths: strings.Join(getMapStringSlice(fc, "auth_public_paths"), ","),
-		AuthRequiredPaths: strings.Join(getMapStringSlice(fc, "auth_required_paths"), ","),
-		AuthPublicMethods: strings.Join(getMapStringSlice(fc, "auth_public_methods"), ","),
+		GatewayAddr:         getMapString(fc, "gateway_addr"),
+		GRPCAddr:            getMapString(fc, "grpc_addr"),
+		LogLevel:            getMapString(fc, "log_level"),
+		AppName:             getMapString(fc, "app_name"),
+		AppVersion:          getMapString(fc, "app_version"),
+		Observability:       getMapString(fc, "observability"),
+		SQLiteDSN:           getMapString(fc, "sqlite_dsn"),
+		CORSAllowOrigins:    strings.Join(getMapStringSlice(fc, "cors_allow_origins"), ","),
+		CookieSameSite:      getMapString(fc, "cookie_same_site"),
+		RequestTimeoutSec:   getMapInt(fc, "request_timeout_sec"),
+		UploadsDir:          getMapString(fc, "uploads_dir"),
+		AuthMode:            getMapString(fc, "auth_mode"),
+		AuthAPIKey:          getMapString(fc, "auth_api_key"),
+		AuthJWTSecret:       getMapString(fc, "auth_jwt_secret"),
+		RateLimitRPS:        getMapFloat(fc, "rate_limit_rps"),
+		RateLimitBurst:      getMapInt(fc, "rate_limit_burst"),
+		RateLimitKeyOrder:   getMapString(fc, "rate_limit_key_order"),
+		AuthPublicPaths:     strings.Join(getMapStringSlice(fc, "auth_public_paths"), ","),
+		AuthRequiredPaths:   strings.Join(getMapStringSlice(fc, "auth_required_paths"), ","),
+		AuthPublicMethods:   strings.Join(getMapStringSlice(fc, "auth_public_methods"), ","),
 		AuthRequiredMethods: strings.Join(getMapStringSlice(fc, "auth_required_methods"), ","),
 	}
 	if value, ok := getMapBool(fc, "enable_csrf"); ok {

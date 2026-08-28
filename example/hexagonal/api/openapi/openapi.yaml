@@ -1,41 +1,41 @@
 openapi: 3.0.3
 info:
-  title: V1 API
-  version: 0.1.0
+    title: V1 API
+    version: 0.1.0
 components:
-  schemas:
-    Error:
-      type: object
-      properties:
-        code:
-          type: string
-        message:
-          type: string
-        request_id:
-          type: string
-        details:
-          type: object
+    schemas:
+        Error:
+            type: object
+            properties:
+                code:
+                    type: string
+                message:
+                    type: string
+                request_id:
+                    type: string
+                details:
+                    type: object
 paths:
-  /v1/calculatorservice/calculate:
-    post:
-      operationId: CalculatorService_Calculate
-      summary: CalculatorService Calculate
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-        "default":
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+    /v1/calculatorservice/calculate:
+        post:
+            operationId: CalculatorService_Calculate
+            summary: CalculatorService Calculate
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                "default":
+                    description: Error
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Error"

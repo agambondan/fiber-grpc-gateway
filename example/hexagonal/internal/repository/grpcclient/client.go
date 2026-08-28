@@ -71,7 +71,6 @@ func (c *Client) HealthCheck(ctx context.Context) error {
 	return err
 }
 
-
 // CalculatorService/Calculate calls the gRPC method.
 func (c *Client) CalculatorServiceCalculate(ctx context.Context, req *pb.CalculateRequest) (*pb.CalculateResponse, error) {
 	return withRetry(ctx, c.opts.RetryAttempts, c.opts.RetryBackoff, func(ctx context.Context) (*pb.CalculateResponse, error) {
@@ -79,7 +78,6 @@ func (c *Client) CalculatorServiceCalculate(ctx context.Context, req *pb.Calcula
 		return client.Calculate(ctx, req)
 	})
 }
-
 
 func withRetry[T any](ctx context.Context, attempts int, backoff time.Duration, fn func(context.Context) (T, error)) (T, error) {
 	var lastErr error

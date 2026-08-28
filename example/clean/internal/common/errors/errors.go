@@ -11,17 +11,17 @@ import (
 type Code string
 
 const (
-	CodeInvalidArgument   Code = "invalid_argument"
-	CodeNotFound          Code = "not_found"
-	CodeAlreadyExists     Code = "already_exists"
-	CodePermissionDenied  Code = "permission_denied"
-	CodeUnauthenticated   Code = "unauthenticated"
+	CodeInvalidArgument    Code = "invalid_argument"
+	CodeNotFound           Code = "not_found"
+	CodeAlreadyExists      Code = "already_exists"
+	CodePermissionDenied   Code = "permission_denied"
+	CodeUnauthenticated    Code = "unauthenticated"
 	CodeFailedPrecondition Code = "failed_precondition"
-	CodeResourceExhausted Code = "resource_exhausted"
-	CodeUnimplemented     Code = "unimplemented"
-	CodeUnavailable       Code = "unavailable"
-	CodeDeadlineExceeded  Code = "deadline_exceeded"
-	CodeInternal          Code = "internal"
+	CodeResourceExhausted  Code = "resource_exhausted"
+	CodeUnimplemented      Code = "unimplemented"
+	CodeUnavailable        Code = "unavailable"
+	CodeDeadlineExceeded   Code = "deadline_exceeded"
+	CodeInternal           Code = "internal"
 )
 
 // Error is a typed domain error.

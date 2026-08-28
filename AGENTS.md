@@ -13,6 +13,7 @@ This repository builds a **project generator** that scaffolds a production-ready
 We aim to deliver the developer experience of `grpc-ecosystem/grpc-gateway` (proto-driven, predictable, toolable), while choosing **Fiber** as the HTTP runtime for speed and simplicity.
 
 The generator must be delivered as:
+
 - A Go-installable CLI binary (`go install ...`).
 - An optional `.deb` package for Linux distribution.
 
@@ -20,7 +21,7 @@ The generator must be delivered as:
 
 ## Non-Goals
 
-- Running gRPC server *inside* Fiber (Fiber is not a native gRPC server runtime).
+- Running gRPC server _inside_ Fiber (Fiber is not a native gRPC server runtime).
 - Implementing a full gRPC transcoder (HTTP/2 framing, streaming semantics parity) inside Fiber.
 - Replacing Envoy/managed gateways for advanced edge features (mTLS termination, L7 policies at scale). We can integrate with them; we don’t compete with them.
 
@@ -40,17 +41,17 @@ HTTP Client (REST/JSON)
 ### Core Principles
 
 1. **Proto is the source of truth**
-   - Message schema, enums, service methods, and error model are defined in `.proto`.
+    - Message schema, enums, service methods, and error model are defined in `.proto`.
 2. **Separation of concerns**
-   - HTTP gateway is an adapter layer; business logic lives in gRPC server.
+    - HTTP gateway is an adapter layer; business logic lives in gRPC server.
 3. **Repeatable generation**
-   - Running the generator twice produces the same structure (idempotent where possible).
+    - Running the generator twice produces the same structure (idempotent where possible).
 4. **Production-first defaults**
-   - Observability, config, and safe deployment patterns are not optional.
+    - Observability, config, and safe deployment patterns are not optional.
 5. **Explicit contracts**
-   - Any mapping between HTTP and gRPC must be deterministic and testable.
+    - Any mapping between HTTP and gRPC must be deterministic and testable.
 6. **Architecture selectable**
-   - The generator supports Hexagonal or Clean Architecture while keeping familiar package naming (`common`, `model`, `service`, `repository`, `transport`) similar to campaign-service.
+    - The generator supports Hexagonal or Clean Architecture while keeping familiar package naming (`common`, `model`, `service`, `repository`, `transport`) similar to campaign-service.
 
 ---
 
@@ -83,6 +84,7 @@ The generator must support at least these modes:
 - `--arch=clean`
 
 Both must:
+
 - keep business logic out of transport layers,
 - keep mapping deterministic,
 - keep gRPC server and HTTP gateway separated,
@@ -120,6 +122,7 @@ Both must:
 ```
 
 **Guidance:**
+
 - `internal/service/ports/inbound` defines “what the system does” (use cases).
 - `internal/transport` contains HTTP gateway and gRPC server adapters; no business logic lives here.
 - `internal/repository` holds outbound adapters; implementations satisfy outbound ports.
@@ -155,6 +158,7 @@ Both must:
 ```
 
 **Guidance:**
+
 - Controllers call use cases via interfaces.
 - `internal/repository` hosts gateways that satisfy output boundaries.
 - For grpc-gateway-like behavior, the Fiber gateway controllers should call **gRPC client** wrappers by default; direct use case execution is optional (`--gateway-mode=direct`) but not the default.
@@ -178,11 +182,11 @@ This is **not** HTTP/2 gRPC ingress. It’s an adapter.
 Support at least one of these mapping modes (select via generator flags):
 
 1. **Proto annotations-driven mapping (recommended)**
-   - Use `google.api.http` annotations.
+    - Use `google.api.http` annotations.
 2. **Config-driven mapping**
-   - A YAML/JSON file binds routes to RPC methods.
+    - A YAML/JSON file binds routes to RPC methods.
 3. **Hybrid**
-   - Annotations for paths, config for advanced mapping options.
+    - Annotations for paths, config for advanced mapping options.
 
 ---
 
@@ -196,6 +200,7 @@ Generated repository must include **two images**:
 - `server` image: runs gRPC server
 
 Requirements:
+
 - Multi-stage builds
 - Minimal runtime base (e.g., distroless or alpine) with CA certs
 - Non-root user at runtime
@@ -203,6 +208,7 @@ Requirements:
 - Health endpoints and/or `grpc_health_probe` support (configurable)
 
 **Expected files (minimum):**
+
 - `deployments/docker/Dockerfile.gateway`
 - `deployments/docker/Dockerfile.server`
 - `deployments/docker/.dockerignore` (optional but recommended)
@@ -233,11 +239,12 @@ deployments/k8s/
 ```
 
 Requirements:
+
 - Separate Deployments for gateway and server
 - Config via ConfigMap; secrets via Secret template (never commit real values)
 - Liveness/Readiness probes:
-  - gateway: HTTP health endpoint (e.g., `/healthz`, `/readyz`)
-  - server: gRPC health probe or HTTP sidecar endpoint (choose one; default is gRPC health)
+    - gateway: HTTP health endpoint (e.g., `/healthz`, `/readyz`)
+    - server: gRPC health probe or HTTP sidecar endpoint (choose one; default is gRPC health)
 - Resource requests/limits included in prod overlay
 - Namespaced and label-consistent (`app.kubernetes.io/*` labels)
 
@@ -249,14 +256,14 @@ Generated project must include:
 
 - **Structured logging** (JSON logs) with request_id and method names
 - **Metrics**:
-  - HTTP: request count, latency, status codes
-  - gRPC: client/server latency and code counts
+    - HTTP: request count, latency, status codes
+    - gRPC: client/server latency and code counts
 - **Tracing** (OpenTelemetry):
-  - propagate trace context from HTTP → gRPC
-  - span naming:
-    - `http.gateway.<route>`
-    - `grpc.client.<Service>/<Method>`
-    - `grpc.server.<Service>/<Method>`
+    - propagate trace context from HTTP → gRPC
+    - span naming:
+        - `http.gateway.<route>`
+        - `grpc.client.<Service>/<Method>`
+        - `grpc.server.<Service>/<Method>`
 
 ---
 
@@ -282,8 +289,8 @@ The generator itself should be:
 - **Tested**: golden file tests for generated output
 - **Extensible**: adding modules doesn’t break existing projects
 - **Installable**:
-  - Provide a Go CLI entrypoint for `go install`.
-  - Support packaging into a `.deb` for distribution.
+    - Provide a Go CLI entrypoint for `go install`.
+    - Support packaging into a `.deb` for distribution.
 
 ### Recommended Approach
 
@@ -308,18 +315,18 @@ The generator itself should be:
 If you are an agent/maintainer working on this repo:
 
 1. **Maintain Architectural Integrity**
-   - Keep gRPC server independent of the HTTP gateway.
-   - Don’t add business logic into Fiber handlers.
-   - Ensure mapping logic is deterministic and covered by tests.
+    - Keep gRPC server independent of the HTTP gateway.
+    - Don’t add business logic into Fiber handlers.
+    - Ensure mapping logic is deterministic and covered by tests.
 
 2. **Preserve Production Defaults**
-   - Generated project must compile and run locally via one command (`make dev` or equivalent).
-   - Must include config, logging, health checks, and infra scaffolding.
+    - Generated project must compile and run locally via one command (`make dev` or equivalent).
+    - Must include config, logging, health checks, and infra scaffolding.
 
 3. **Code Quality Rules**
-   - Prefer explicitness over cleverness.
-   - Keep packages cohesive; avoid cyclic deps.
-   - Avoid global mutable state; hide behind constructors.
+    - Prefer explicitness over cleverness.
+    - Keep packages cohesive; avoid cyclic deps.
+    - Avoid global mutable state; hide behind constructors.
 
 ---
 
@@ -338,6 +345,7 @@ Expected commands (generator repo):
 We maintain snapshot tests where a sample input config generates a project, and we compare the output tree against committed golden files.
 
 Agents must:
+
 - update snapshots only when intentional changes occur
 - explain snapshot diffs in PR description
 

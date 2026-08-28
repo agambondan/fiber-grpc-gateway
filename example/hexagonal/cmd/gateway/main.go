@@ -8,9 +8,9 @@ import (
 	"example.com/hexagonal/calculator/internal/common/config"
 	"example.com/hexagonal/calculator/internal/common/logger"
 	"example.com/hexagonal/calculator/internal/common/observability"
-	"example.com/hexagonal/calculator/internal/transport/middleware"
-	"example.com/hexagonal/calculator/internal/transport/httpfiber"
 	"example.com/hexagonal/calculator/internal/repository/grpcclient"
+	"example.com/hexagonal/calculator/internal/transport/httpfiber"
+	"example.com/hexagonal/calculator/internal/transport/middleware"
 	"github.com/gofiber/fiber/v3"
 	"go.uber.org/zap"
 )
